@@ -75,7 +75,7 @@ impl Db {
                 stmt.execute(params![
                     volume_id,
                     item.nome,
-                    item.caminho.to_string_lossy(),
+                    item.caminho,
                     tipo_para_texto(item.kind),
                     item.tamanho as i64,
                     item.modificado_em,
@@ -215,20 +215,20 @@ impl Db {
         let limite = limite.min(5_000) as i64;
 
         let sql = match tipo {
-            Some(_) => (
+            Some(_) => {
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
                         tamanho, modificado_em, aberto_em, protegido, em_uso
                  FROM arquivos
                  WHERE lower(nome) LIKE ?1 ESCAPE '\\' AND tipo = ?2
-                 ORDER BY tamanho DESC LIMIT ?3",
-            ),
-            None => (
+                 ORDER BY tamanho DESC LIMIT ?3"
+            }
+            None => {
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
                         tamanho, modificado_em, aberto_em, protegido, em_uso
                  FROM arquivos
                  WHERE lower(nome) LIKE ?1 ESCAPE '\\'
-                 ORDER BY tamanho DESC LIMIT ?2",
-            ),
+                 ORDER BY tamanho DESC LIMIT ?2"
+            }
         };
 
         let mut stmt = self.conn().prepare(sql).map_err(erro)?;

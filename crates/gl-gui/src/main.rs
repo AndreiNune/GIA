@@ -54,17 +54,24 @@ impl eframe::App for GuilumeApp {
             self.theme.toggle();
         }
 
+        // A cor de fundo é copiada antes do closure: por dentro dele o `self`
+        // já é emprestado mutavelmente, e ler `&self.theme` ao mesmo tempo
+        // seria empréstimo duplo.
+        let fundo = self.theme.tokens().bg_deep;
+        let tema_para_colunas = self.theme.clone();
+
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(self.theme.tokens().bg_deep))
+            .frame(egui::Frame::NONE.fill(fundo))
             .show(ctx, |ui| {
                 let (rail_rect, sidebar_rect, main_rect) =
-                    gl_theme::widgets::shell_columns(ui, &self.theme);
+                    gl_theme::widgets::shell_columns(ui, &tema_para_colunas);
 
                 self.rail(ui, rail_rect);
                 self.sidebar(ui, sidebar_rect);
                 self.main_area(ui, main_rect);
             });
 
+        // `self` deixa de estar emprestado aqui; nada segura referência ao tema.
         Pages::new(&self.theme).render(self.page, ctx);
     }
 }
@@ -229,7 +236,7 @@ impl GuilumeApp {
             egui::pos2(child.min_rect().right(), rect.bottom() - 12.0),
         );
         let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(t.surface_2)
             .stroke(egui::Stroke::new(1.0_f32, t.border))
             .rounding(egui::Rounding::same(10.0))

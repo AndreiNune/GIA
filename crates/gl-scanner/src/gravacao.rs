@@ -32,11 +32,6 @@ pub fn e_raiz_de_disco(caminho: &Path) -> bool {
     bytes.len() == 3 && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/')
 }
 
-/// Marca no banco que a pasta acabou de ser lida.
-pub fn marcar_lida(db: &mut Db, volume_id: i64, caminho: &Path) -> Result<()> {
-    db.marcar_pasta_lida(volume_id, &caminho.to_string_lossy())
-}
-
 /// Grava uma lista de itens já em memória (usado pela CLI e pelos testes).
 pub fn gravar_itens(db: &mut Db, volume_id: i64, itens: &[ArquivoNovo]) -> Result<u64> {
     let mut total = 0;

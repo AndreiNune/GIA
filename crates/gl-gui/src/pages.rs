@@ -3,7 +3,7 @@
 //! O conteúdo real de cada página é implementação da Etapa 5. Aqui ficam os
 //! metadados (título, cabeçalho, subtítulo) para o shell já ficar coerente.
 
-use gl_theme::Theme;
+use gl_theme::{Theme, Tokens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -82,16 +82,22 @@ impl Page {
 ///
 /// Hoje só o cabeçalho e o cartão de exemplo do shell; as páginas reais entram
 /// na Etapa 5, uma por vez, cada uma comparada ao protótipo web.
-pub struct Pages<'a> {
-    theme: &'a Theme,
+/// Os tokens são **copiados** (`Clone`), não emprestados do `Theme`: assim o
+/// shell pode ser desenhado com `&mut self` enquanto as páginas usam as cores.
+pub struct Pages {
+    tokens: Tokens,
 }
 
-impl<'a> Pages<'a> {
-    pub fn new(theme: &'a Theme) -> Self {
-        Self { theme }
+impl Pages {
+    pub fn new(theme: &Theme) -> Self {
+        Self {
+            tokens: theme.tokens().clone(),
+        }
     }
 
     pub fn render(&self, page: Page, _ctx: &egui::Context) {
-        let _ = (page, self.theme);
+        // As páginas reais entram na Etapa 5; por ora nada é desenhado além do
+        // que o shell já desenhou.
+        let _ = (page, &self.tokens);
     }
 }

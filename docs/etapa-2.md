@@ -148,3 +148,20 @@ compilador mostrou: `assuntos.rs`, `volumes.rs` e `arquivos.rs`.
 Lição registrada: quando a API muda de inteiro para `f32`, o erro aparece só no
 primeiro arquivo da fila. Por isso a varredura foi feita no crate inteiro —
 `gl-theme`, `gl-gui` e os tokens — antes de mandar compilar de novo.
+
+### Terceira rodada: `gl-store` (tipos) e o shell em `gl-gui`
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `E0599` — `to_string_lossy` em `String` | troquei `ItemLido.caminho` de `PathBuf` para `String` (para matar o ciclo entre crates) e deixei uma chamada para trás | `item.caminho` direto |
+| `E0308` — `prepare` esperava `&str`, recebeu `(&str,)` | o `match` dos dois SQLs ficou como tupla de um elemento quando removi o `usa_tipo` | `match` devolvendo `&str` puro |
+
+Prevenção feita na mesma rodada, sem esperar o compilador:
+
+* `marcar_lida` (que fazia `&caminho.to_string_lossy()` e não era usada por
+  ninguém) foi **removida** — código morto que ia virar erro de compilação;
+* `gl-gui`: `Frame::none()` → `Frame::NONE` (depreciado no egui 0.30);
+* `gl-gui`: `&self.theme` dentro do closure de `show()` enquanto `self` já era
+  emprestado mutavelmente — a cor e o tema são copiados **antes** do closure;
+* `gl-gui/pages.rs`: `Pages<'a>` guardava `&'a Theme`, o que criava um segundo
+  empréstimo no `update()`. Agora guarda `Tokens` (Clone) — snapshot das cores.

@@ -594,7 +594,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn versao_muda_quando_qualquer_lista_muda() {
         // Prova que as listas entram na assinatura: a versão não pode ser igual
         // à de uma lista vazia nem à de outra combinação.
@@ -632,6 +631,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn versao_das_regras_e_calculada_e_estavel() {
         // O número que decide se o banco precisa ser reclassificado era escrito
         // à mão, e numa rodada as listas mudaram sem ele mudar — o banco nunca

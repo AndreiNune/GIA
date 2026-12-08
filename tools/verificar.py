@@ -382,6 +382,103 @@ def verificar_ordem_declaracao():
 
 
 
+
+def variantes_de_enum(texto):
+    """Nome do enum -> lista de variantes, para enums simples (sem campos)."""
+    enums = {}
+    for achado in re.finditer(r"\bpub enum (\w+)\s*\{", texto):
+        nome = achado.group(1)
+        chave = texto.index("{", achado.end() - 1)
+        profundidade, j = 0, chave
+        while j < len(texto):
+            if texto[j] == "{":
+                profundidade += 1
+            elif texto[j] == "}":
+                profundidade -= 1
+                if profundidade == 0:
+                    break
+            j += 1
+        corpo = texto[chave + 1:j]
+        corpo = re.sub(r"//[^\n]*", "", corpo)
+        variantes = []
+        for linha in corpo.split(","):
+            linha = linha.strip()
+            if not linha or linha.startswith("#"):
+                continue
+            m = re.match(r"([A-Z]\w*)", linha)
+            if m:
+                variantes.append(m.group(1))
+        enums[nome] = variantes
+    return enums
+
+
+def verificar_match_exaustivo():
+    """`match` que nao cobre todas as variantes do enum.
+
+    Foi o erro de `MotivoDePular::CacheDePrograma`: acrescentei a variante e o
+    `match` em gl-scanner/src/lib.rs parou de compilar. O compilador pega — mas
+    so no Windows, depois de ida e volta. A checagem aqui e a mesma regra, sem
+    compilador: se o `match` nao tem `_` e nao lista todas as variantes, avisa.
+    """
+    arquivos_texto = {}
+    todos_os_enums = {}
+    for caminho in arquivos():
+        bruto = open(caminho, encoding="utf-8").read()
+        texto = esconder_strings(remover_comentarios(bruto))
+        arquivos_texto[caminho] = texto
+        for nome, variantes in variantes_de_enum(texto).items():
+            if variantes:
+                todos_os_enums.setdefault(nome, []).extend(variantes)
+
+    problemas = []
+    for caminho, texto in arquivos_texto.items():
+        for achado in re.finditer(r"\bmatch\s+([^{]+?)\s*\{", texto):
+            alvo = achado.group(1).strip()
+            # só interessa match sobre variável simples (`match motivo {`)
+            if not re.fullmatch(r"[a-z_]\w*", alvo):
+                continue
+            chave = texto.index("{", achado.end() - 1)
+            profundidade, j = 0, chave
+            while j < len(texto):
+                if texto[j] == "{":
+                    profundidade += 1
+                elif texto[j] == "}":
+                    profundidade -= 1
+                    if profundidade == 0:
+                        break
+                j += 1
+            corpo = texto[chave + 1:j]
+            if re.search(r"^\s*_\s*=>", corpo, re.M):
+                continue  # tem coringa, pode faltar variante
+            citadas = set(re.findall(r"::([A-Z]\w*)", corpo))
+            if not citadas:
+                continue
+            # De que enum e a variavel casada? Tira do tipo na assinatura ou do
+            # `let` que a criou: `let campo = match motivo {` + `motivo:
+            # MotivoDePular`. Sem isso, `match entrada` sobre `Result` seria
+            # acusado por citar `MotivoDePular::SemAcesso` num braco.
+            nome_enum = None
+            for achado_tipo in re.finditer(
+                rf"\b{re.escape(alvo)}\s*:\s*&?\s*([A-Z]\w*)", texto
+            ):
+                if achado_tipo.group(1) in todos_os_enums:
+                    nome_enum = achado_tipo.group(1)
+                    break
+            if nome_enum is None:
+                continue  # tipo desconhecido: nao arrisca
+            faltando = [
+                v for v in todos_os_enums[nome_enum] if v not in citadas
+            ]
+            if faltando:
+                linha = texto[:achado.start()].count("\n") + 1
+                problemas.append(
+                    f"{caminho}:{linha}: match sobre `{alvo}` nao cobre"
+                    f" {nome_enum}::{' / '.join(faltando)}"
+                )
+    return problemas
+
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -389,6 +486,7 @@ def main():
         ("chamadas nao resolvidas", verificar_chamadas()),
         ("mutabilidade", verificar_mut()),
         ("ordem de declaracao", verificar_ordem_declaracao()),
+        ("match exaustivo", verificar_match_exaustivo()),
     ]
     total = 0
     for nome, problemas in grupos:

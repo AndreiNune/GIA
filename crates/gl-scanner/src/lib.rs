@@ -83,6 +83,7 @@ const INTERVALO_DE_AVISO: Duration = Duration::from_millis(200);
 struct Contagem {
     sistema: Cell<u64>,
     dados_de_programa: Cell<u64>,
+    cache_de_programa: Cell<u64>,
     nuvem: Cell<u64>,
     outro_volume: Cell<u64>,
     sem_acesso: Cell<u64>,
@@ -93,6 +94,7 @@ impl Contagem {
         let campo = match motivo {
             MotivoDePular::Sistema => &self.sistema,
             MotivoDePular::DadosDePrograma => &self.dados_de_programa,
+            MotivoDePular::CacheDePrograma => &self.cache_de_programa,
             MotivoDePular::Nuvem => &self.nuvem,
             MotivoDePular::OutroVolume => &self.outro_volume,
             MotivoDePular::SemAcesso => &self.sem_acesso,
@@ -104,6 +106,7 @@ impl Contagem {
         [
             (MotivoDePular::Sistema, self.sistema.get()),
             (MotivoDePular::DadosDePrograma, self.dados_de_programa.get()),
+            (MotivoDePular::CacheDePrograma, self.cache_de_programa.get()),
             (MotivoDePular::Nuvem, self.nuvem.get()),
             (MotivoDePular::OutroVolume, self.outro_volume.get()),
             (MotivoDePular::SemAcesso, self.sem_acesso.get()),
@@ -507,6 +510,42 @@ mod tests {
 
         assert_eq!(r.itens, 2, "agora dentro.txt entra");
         assert_eq!(r.puladas_por(MotivoDePular::DadosDePrograma), 0);
+    }
+
+    #[test]
+    fn cache_de_programa_e_contado_a_parte_de_dados_de_programa() {
+        // Duas pastas com nome de cache dentro do perfil da pessoa: a leitura
+        // não deve entrar e deve contar cada uma no seu próprio motivo.
+        let dir = tempfile::tempdir().unwrap();
+        let perfil = dir.path();
+        for (nome, arquivo) in [
+            ("Code Cache", "f7ab724f845e8773_0"),
+            (".next", "00000045.sst"),
+        ] {
+            let pasta = perfil.join(nome);
+            fs::create_dir_all(&pasta).unwrap();
+            fs::write(pasta.join(arquivo), vec![b'x'; 2048]).unwrap();
+        }
+        // Arquivo da pessoa, que tem de continuar entrando.
+        fs::write(perfil.join("nota.txt"), vec![b'y'; 1024]).unwrap();
+
+        let filtro = Filtro {
+            perfil: Some(perfil.to_path_buf()),
+            incluir_dados_de_programa: false,
+            incluir_nuvem: false,
+        };
+        let r = Leitura::nova(perfil, filtro)
+            .com_intervalo_de_aviso(Duration::ZERO)
+            .executar(|_| {})
+            .unwrap();
+
+        assert_eq!(r.itens, 1, "só nota.txt deveria entrar");
+        assert!(
+            r.puladas_por(MotivoDePular::CacheDePrograma) >= 2,
+            "as duas pastas de cache precisam ser contadas"
+        );
+        // A mensagem do resumo tem de ser a de cache, não a de AppData.
+        assert_eq!(MotivoDePular::CacheDePrograma.descricao(), "pastas de cache de programas");
     }
 
     #[test]

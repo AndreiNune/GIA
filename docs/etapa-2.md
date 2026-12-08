@@ -589,3 +589,51 @@ Sobrou de quando `compactar` pedia `&mut self`. Foi o próprio compilador
 avisando que a decisão de API tinha mudado. Os outros três `let mut` que um
 grep apontou eram falsos positivos (`HashMap::insert` e `get_mut` são
 mutação, só não na forma `x = …`).
+
+## 14. Décima segunda rodada: o arquivo estava na raiz, não numa pasta
+
+```
+---- arquivos::tests::arquivo_de_pasta_protegida_fica_fora_dos_maiores
+assertion `left == right` failed: pagefile.sys não deve aparecer
+  left: 2   right: 1
+```
+
+**Aqui o código estava errado, não o teste.** Diferente da rodada anterior, em
+que a expectativa era minha e o código estava certo.
+
+`C:\pagefile.sys` fica na **raiz do disco**. A proteção inteira é por prefixo
+de pasta (`C:\Windows`, `AppData`…). Nenhuma delas alcança um arquivo solto na
+raiz. O `pagefile.sys` continuava aparecendo em primeiro lugar mesmo depois de
+toda a filtragem "funcionar".
+
+A correção é uma regra nova, de arquivo e não de pasta:
+
+| Regra | Alcança |
+| --- | --- |
+| prefixo de pasta | `C:\Windows\...`, `AppData`, `.vscode` |
+| perfil do sistema | `.cargo`, `.codex` |
+| **arquivo na raiz** | `C:\pagefile.sys`, `hiberfil.sys`, `swapfile.sys` |
+
+O detalhe que torna a regra segura: só vale quando o caminho tem **exatamente
+um separador**. Um `pagefile.sys` dentro de `Documentos` é cópia antiga da
+pessoa, e o Guilume deve poder mexer. Teste para as duas pontas:
+
+```
+C:\pagefile.sys                     → Sistema  ✔
+C:\Users\Ana\Documentos\pagefile.sys → Livre   ✔
+```
+
+Comparação sem ligar para maiúsculas (`D:\HIBERFIL.SYS`), como no resto do
+Windows.
+
+### O padrão que se repete
+
+Três vezes agora o mesmo formato: **a regra cobre a forma comum e falha na
+exceção geométrica**. Antes foi "o arquivo está numa pasta protegida" (mas
+estava na raiz), "esta pasta é protegida" (mas a regra é por perfil, e a
+gravação chama sem perfil). O erro nunca está na lógica da comparação — está em
+supor que todo caminho tem a mesma forma.
+
+Por isso, todo caminho que passa por aqui agora tem teste das duas pontas: um
+que deve ser barrado e um parecido que **não** deve. Um teste só da ponta
+positiva aceitaria "barrar tudo".

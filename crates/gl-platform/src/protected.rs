@@ -78,6 +78,26 @@ const CACHE_DE_FERRAMENTA: &[&str] = &[
     ".cache",
 ];
 
+/// Arquivos soltos na raiz de um disco que não são da pessoa.
+///
+/// ## Por que lista de arquivo, e não de pasta
+///
+/// `C:\pagefile.sys` (6,3 GB na máquina de quem testou) está **na raiz do
+/// disco**, não dentro de `C:\Windows`. A proteção por pasta não o alcança —
+/// e por isso ele apareceu em primeiro lugar na lista de maiores arquivos
+/// mesmo depois de a filtragem estar funcionando.
+///
+/// Comparado só quando o caminho tem exatamente dois níveis
+/// (`C:\nome`): um arquivo chamado `hiberfil.sys` dentro de `Documentos` é
+/// outra coisa e não deve ser tratado como arquivo de sistema.
+const ARQUIVOS_DE_SISTEMA: &[&str] = &[
+    "pagefile.sys",
+    "hiberfil.sys",
+    "swapfile.sys",
+    "dumpstack.log.tmp",
+    "dumpstack.log",
+];
+
 /// Pastas de sincronização — protegidas salvo pedido explícito.
 const PASTAS_DE_NUVEM: &[&str] = &[
     r"OneDrive",
@@ -110,6 +130,9 @@ impl Protecao {
     pub fn motivo(&self) -> Option<String> {
         match self {
             Self::Livre => None,
+            Self::Sistema(p) if p.ends_with(':') => Some(format!(
+                "É um arquivo do próprio Windows, em {p}. O Guilume não mexe aí."
+            )),
             Self::Sistema(p) => Some(format!(
                 "Está em {p}, uma pasta do sistema. O Guilume não mexe aí."
             )),
@@ -133,6 +156,20 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
     for sistema in PASTAS_DO_SISTEMA {
         if dentro_de(&alvo, sistema) {
             return Protecao::Sistema((*sistema).to_string());
+        }
+    }
+
+    // Arquivo de sistema na raiz do disco: `C:\pagefile.sys`.
+    //
+    // A conta dos separadores é o que limita a regra à raiz: `C:\pagefile.sys`
+    // tem uma barra, `C:\Users\Ana\pagefile.sys` tem três.
+    if alvo.matches('\\').count() == 1 {
+        let nome = alvo.rsplit('\\').next().unwrap_or("");
+        if ARQUIVOS_DE_SISTEMA.contains(&nome) {
+            // A "pasta" devolvida é o próprio conjunto (`c:`), para a mensagem
+            // na tela ficar coerente com as outras.
+            let onde = alvo.split('\\').next().unwrap_or("disco");
+            return Protecao::Sistema(onde.to_string());
         }
     }
 
@@ -291,6 +328,32 @@ mod tests {
         // E o que é da pessoa continua livre, com ou sem perfil.
         let documento = perfil.join(r"Documentos\nota fiscal.pdf");
         assert!(verificar(&documento, None).e_livre());
+    }
+
+    #[test]
+    fn arquivo_de_sistema_na_raiz_do_disco_e_protegido() {
+        // `C:\pagefile.sys` está na raiz, não em `C:\Windows`: a proteção
+        // por pasta não o alcançava e ele aparecia como maior arquivo.
+        let p = verificar(Path::new(r"C:\pagefile.sys"), Some(&perfil()));
+        assert!(matches!(p, Protecao::Sistema(_)), "veio {p:?}");
+        assert!(p.motivo().unwrap().contains("arquivo do próprio Windows"));
+
+        // Comparação sem ligar para maiúsculas, como no resto do Windows.
+        assert!(matches!(
+            verificar(Path::new(r"D:\HIBERFIL.SYS"), None),
+            Protecao::Sistema(_)
+        ));
+    }
+
+    #[test]
+    fn arquivo_com_nome_de_sistema_fora_da_raiz_nao_e_protegido() {
+        // Um `pagefile.sys` dentro de `Documentos` é outra coisa: pode ser
+        // cópia antiga da pessoa, e o Guilume deve poder mexer.
+        let p = verificar(
+            Path::new(r"C:\Users\Ana\Documentos\pagefile.sys"),
+            Some(&perfil()),
+        );
+        assert!(p.e_livre(), "veio {p:?}");
     }
 
     #[test]

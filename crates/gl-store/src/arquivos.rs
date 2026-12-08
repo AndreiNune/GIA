@@ -254,6 +254,28 @@ impl Db {
         lista
     }
 
+    /// Bytes e quantidade de arquivos **soltos na raiz** do disco.
+    ///
+    /// `C:\pagefile.sys`, `C:\setup.exe`: arquivos que não estão em pasta
+    /// nenhuma. `pastas_do_disco` não os devolve (não têm pasta) e
+    /// `pastas_calculadas` os descarta de propósito. Sem esta consulta eles
+    /// sumiriam do total da árvore, e o número da tela ficaria menor que o
+    /// disco real — erro que ninguém nota, porque continua plausível.
+    ///
+    /// A distinção é `pasta_id IS NULL`: a gravação guarda `NULL` exatamente
+    /// quando `pasta_de` não acha pai, que é o caso da raiz.
+    pub fn bytes_soltos_na_raiz(&self, volume_id: i64) -> Result<(u64, u64)> {
+        self.conn()
+            .query_row(
+                "SELECT COALESCE(SUM(tamanho), 0), COUNT(*)
+                   FROM arquivos
+                  WHERE volume_id = ?1 AND pasta_id IS NULL",
+                [volume_id],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+            )
+            .map_err(erro)
+    }
+
     /// Todas as pastas de um disco, da mais rasa para a mais funda.
     ///
     /// É a matéria-prima da árvore: com os caminhos em ordem, montar a

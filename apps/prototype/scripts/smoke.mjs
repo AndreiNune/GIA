@@ -34,6 +34,36 @@ doc.write("<!doctype html><html><body><div id=root></div></body></html>");
 const errors = [];
 console.error = (...a) => errors.push(a.map(String).join(" "));
 
+/**
+ * O retrato do disco, quando existe em `public/`. O teste usa o arquivo de
+ * verdade que o `guilume retrato C:` grava — assim a mesma peça que o produto
+ * gera é a peça que o teste exercita.
+ */
+/**
+ * Prefere o retrato de verdade da máquina (`guilume retrato C:`) e cai no
+ * exemplo versionado quando ele não existe. Assim o teste roda em qualquer
+ * computador — inclusive na integração — sem depender de alguém ter lido disco.
+ */
+const candidatosDeRetrato = [
+  path.join("public", "retrato-C.json"),
+  path.join("public", "retrato-exemplo.json"),
+];
+const caminhoRetrato = candidatosDeRetrato.find((c) => fs.existsSync(c)) ?? null;
+const retratoJson = caminhoRetrato ? fs.readFileSync(caminhoRetrato, "utf8") : null;
+
+const retratoDeTeste = async (url) => {
+  const alvo = String(url);
+  if (alvo.includes("retrato-") && retratoJson) {
+    return {
+      ok: true,
+      status: 200,
+      text: async () => retratoJson,
+      json: async () => JSON.parse(retratoJson),
+    };
+  }
+  return { ok: false, status: 404, text: async () => "", json: async () => ({}) };
+};
+
 const code = fs.readFileSync(bundle, "utf8").replace(/^import\{/, "const{");
 const run = new Function(
   "window",
@@ -54,6 +84,10 @@ const run = new Function(
   "CustomEvent",
   "KeyboardEvent",
   "MouseEvent",
+  // `fetch` do navegador: a árvore do disco depende dele para carregar o
+  // retrato. Sem isto no escopo, o `carregarRetrato` cai no catch e o teste
+  // veria "exemplo" mesmo com o arquivo presente.
+  "fetch",
   code,
 );
 run(
@@ -75,6 +109,7 @@ run(
   win.CustomEvent,
   win.KeyboardEvent,
   win.MouseEvent,
+  retratoDeTeste,
 );
 
 const wait = (ms = 110) => new Promise((r) => setTimeout(r, ms));
@@ -174,6 +209,61 @@ const linha = rows.find((r) => !/em uso|protegido/.test(r.textContent ?? ""));
 linha?.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
 await wait();
 if (!screens().includes("Por que pode sair")) failures.push("prévia sem motivo da sugestão");
+
+/* 7. a árvore do disco de verdade aparece e navega */
+if (retratoJson) {
+  click(".nav-item", "Meus espaços");
+  await wait(220);
+
+  const textoEspacos = screens();
+  if (!textoEspacos.includes("O que ocupa o seu disco")) {
+    failures.push("árvore do disco não apareceu em Meus espaços");
+  }
+  if (textoEspacos.includes("Números de exemplo")) {
+    failures.push("a tela mostrou exemplo mesmo com o retrato presente");
+  }
+  // A raiz tem de listar as pastas reais do maior para o menor.
+  for (const pasta of ["Windows", "Program Files", "Users"]) {
+    if (!textoEspacos.includes(pasta)) {
+      failures.push(`árvore não listou a pasta ${pasta}`);
+    }
+  }
+
+  // Navegar: abrir `Users` e voltar.
+  if (!click(".nav-item", "Users")) failures.push("não consegui abrir a pasta Users");
+  await wait(160);
+  const dentro = screens();
+  if (!dentro.includes("C:\\Users")) failures.push("não entrei em C:\\Users");
+
+  if (!click(".btn", "Acima")) failures.push("não achei o botão de voltar");
+  await wait(160);
+  if (!screens().includes("Windows")) failures.push("voltar não devolveu à raiz");
+} else {
+  console.log("  (sem retrato em public/: a tela de árvore não foi exercitada)");
+}
+
+/* 8. instaladores ficam fora da lista de limpeza, mas a um clique de voltar */
+click(".nav-item", "Limpeza");
+await wait(200);
+const limpezaInicial = screens();
+if (/Instalador_Setup_Antigo/.test(limpezaInicial)) {
+  failures.push("instalador apareceu na lista sem a pessoa pedir");
+}
+if (!/instaladores ficaram de fora|instalador ficou de fora/.test(limpezaInicial)) {
+  failures.push("a tela não avisa que instalador ficou de fora");
+}
+
+if (!click(".btn", "Mostrar mesmo assim")) failures.push("não achei o botão de mostrar instaladores");
+await wait(160);
+if (!/Instalador_Setup_Antigo/.test(screens())) {
+  failures.push("instalador não voltou ao pedir para mostrar");
+}
+
+if (!click(".btn", "Esconder de novo")) failures.push("não achei o botão de esconder");
+await wait(160);
+if (/Instalador_Setup_Antigo/.test(screens())) {
+  failures.push("instalador não sumiu ao esconder de novo");
+}
 
 if (errors.length) failures.push(...errors.slice(0, 5));
 

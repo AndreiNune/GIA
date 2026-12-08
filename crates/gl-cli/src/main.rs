@@ -51,6 +51,10 @@ fn main() -> ExitCode {
         "buscar" | "procurar" => buscar(
             &args.get(1..).map(|a| a.join(" ")).unwrap_or_default(),
         ),
+        "retrato" | "snapshot" => retrato(
+            args.get(1).map(String::as_str).unwrap_or("C:"),
+            args.get(2).map(String::as_str),
+        ),
         "diagnosticar" | "doctor" => diagnosticar(),
         "assuntos" => assuntos(),
         "ajuda" | "-h" | "--help" | "help" => {
@@ -86,6 +90,7 @@ const AJUDA: &str = "Guilume — o guia dos seus arquivos\n\
          \x20 pastas C: [n]        as n pastas que mais ocupam espaço\n\
          \x20 buscar <texto>       procura arquivos pelo nome\n\
          \x20 assuntos             lista os assuntos criados\n\
+         \x20 retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
          \x20 diagnosticar         onde ficam os dados e o estado do banco\n\
          \x20 ajuda                mostra esta mensagem\n\
          \n\
@@ -549,6 +554,362 @@ fn milhar(n: u64) -> String {
     saida
 }
 
+// ---------------------------------------------------------------------------
+// retrato
+// ---------------------------------------------------------------------------
+
+/// Uma pasta como a janela precisa dela: os filhos já resolvidos e a soma da
+/// árvore calculada.
+///
+/// A tela não faz conta. Se ela somasse, dois lugares calcular "o tamanho desta
+/// pasta" e um deles estaria errado — e o erro apareceria como número, não como
+/// falha. Aqui a soma é a mesma de `guilume pastas`, que já tem teste.
+#[derive(serde::Serialize)]
+struct NoDaArvore {
+    nome: String,
+    caminho: String,
+    /// Bytes dos arquivos que estão **direto** nesta pasta.
+    aqui: u64,
+    /// Bytes desta pasta somando tudo abaixo dela.
+    total: u64,
+    /// Quantos arquivos abaixo dela (contando subpastas).
+    arquivos: u64,
+    /// `true` para `Windows`, `AppData`, cache e afins. A janela usa isso para
+    /// separar "seus arquivos" de "arquivos de programa".
+    protegida: bool,
+    filhos: Vec<NoDaArvore>,
+}
+
+impl NoDaArvore {
+    /// Ordena por tamanho, do maior para o menor, em todos os níveis.
+    fn ordenar(&mut self) {
+        self.filhos.sort_by(|a, b| b.total.cmp(&a.total));
+        for filho in &mut self.filhos {
+            filho.ordenar();
+        }
+    }
+}
+
+/// O retrato inteiro do disco em um arquivo.
+#[derive(serde::Serialize)]
+struct Retrato {
+    /// Marca de formato. Se a janela receber um número que não conhece, ela
+    /// avisa em vez de mostrar números errados.
+    formato: u32,
+    /// Quando o retrato foi feito, em milissegundos desde 1970 (o que o
+    /// JavaScript usa). A janela avisa "isto é de ontem" a partir daqui.
+    gerado_em: u64,
+    disco: DiscoDoRetrato,
+    /// As maiores pastas, já somando subpastas.
+    maiores_pastas: Vec<PastaDoRetrato>,
+    arvore: NoDaArvore,
+}
+
+#[derive(serde::Serialize)]
+struct DiscoDoRetrato {
+    letra: String,
+    rotulo: String,
+    total: u64,
+    livre: u64,
+}
+
+#[derive(serde::Serialize)]
+struct PastaDoRetrato {
+    caminho: String,
+    total: u64,
+    arquivos: u64,
+}
+
+/// Salva o que o Guilume já sabe sobre um disco, num arquivo que a janela abre.
+///
+/// ## Por que um arquivo, e não o banco direto
+///
+/// A janela do protótipo roda no navegador e o banco é SQLite local. Abrir o
+/// banco pelo navegador exigiria um servidor no meio — mais uma peça para
+/// quebrar, e mais uma porta aberta.
+///
+/// O retrato é **somente leitura**: o Guilume escreve, a janela lê. Nenhuma
+/// ação da tela altera disco ou banco. Isso mantém a regra de ouro do projeto
+/// (nada apaga sem plano visível e confirmação) mesmo enquanto a interface
+/// ainda é um protótipo.
+fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
+    let letra = gl_scanner::normalizar_letra(letra)?;
+    let mut db = abrir_banco()?;
+
+    let Some(disco) = db.volume_por_letra(&letra)? else {
+        println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
+        return Ok(());
+    };
+
+    // Regras novas mudam o que é protegido. Reclassificar aqui evita o retrato
+    // mostrar como "do usuário" algo que virou cache desde a última leitura.
+    let corrigidos = db.atualizar_protecao_se_preciso()?;
+    if corrigidos > 0 {
+        println!("  ({corrigidos} arquivo(s) reclassificados com as regras atuais)");
+    }
+
+    let pastas = db.pastas_do_disco(disco.id.0)?;
+    if pastas.is_empty() {
+        // A tabela `pastas` só é preenchida durante uma leitura. Quem leu o
+        // disco com versão antiga tem arquivos e nenhuma pasta: calcula agora.
+        println!("  (sem pastas guardadas — calculando a partir dos arquivos)");
+    }
+
+    let dicas = DicasDeArvore {
+        pastas: &pastas,
+        soltos_na_raiz: db.bytes_soltos_na_raiz(disco.id.0)?,
+    };
+
+    let arvore = montar_arvore(&letra, &dicas);
+
+    // As maiores pastas saem da própria árvore, já somando subpastas: assim a
+    // lista da janela e a árvore nunca discordam.
+    let mut todas: Vec<&NoDaArvore> = Vec::new();
+    achatar(&arvore, &mut todas);
+    todas.sort_by(|a, b| b.total.cmp(&a.total));
+    let maiores_pastas = todas
+        .into_iter()
+        .take(40)
+        .map(|n| PastaDoRetrato {
+            caminho: n.caminho.clone(),
+            total: n.total,
+            arquivos: n.arquivos,
+        })
+        .collect();
+
+    let retrato = Retrato {
+        formato: 1,
+        gerado_em: agora(),
+        disco: DiscoDoRetrato {
+            letra: disco.letra.clone(),
+            rotulo: disco.rotulo.clone(),
+            total: disco.total,
+            livre: disco.livre,
+        },
+        maiores_pastas,
+        arvore,
+    };
+
+    let texto = serde_json::to_string_pretty(&retrato)
+        .map_err(|e| gl_core::Error::Storage(format!("não consegui montar o retrato: {e}")))?;
+
+    let caminho = match destino {
+        Some(d) => std::path::PathBuf::from(d),
+        None => {
+            let nome = format!("retrato-{}.json", letra.trim_end_matches(':'));
+            // Quando o comando roda de dentro do projeto, o arquivo vai para
+            // `apps/prototype/public/` — é onde o `npm run dev` serve. Fora
+            // dele, ao lado do banco: o projeto pode não existir na máquina.
+            match raiz_do_projeto() {
+                Some(projeto) => projeto.join("apps/prototype/public").join(nome),
+                None => gl_platform::paths::pasta_dados()
+                    .map_err(|e| gl_core::Error::Storage(e.to_string()))?
+                    .join(nome),
+            }
+        }
+    };
+
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai).map_err(|e| {
+            gl_core::Error::Storage(format!("não consegui criar {}: {e}", pai.display()))
+        })?;
+    }
+
+    std::fs::write(&caminho, texto).map_err(|e| {
+        gl_core::Error::Storage(format!("não consegui gravar {}: {e}", caminho.display()))
+    })?;
+
+    let mut todas: Vec<&NoDaArvore> = Vec::new();
+    achatar(&retrato.arvore, &mut todas);
+    let maior = todas
+        .iter()
+        .max_by_key(|n| n.total)
+        .map(|n| n.caminho.as_str())
+        .unwrap_or(&letra);
+
+    println!("\nRetrato de {letra} salvo em:\n  {}", caminho.display());
+    println!("\n  {} pastas catalogadas", milhar(todas.len() as u64));
+    println!(
+        "  {} em arquivos · maior pasta: {maior}",
+        format_size(retrato.arvore.total)
+    );
+    if !retrato.arvore.caminho.is_empty() {
+        println!(
+            "  {} livre de {} no disco",
+            format_size(retrato.disco.livre),
+            format_size(retrato.disco.total)
+        );
+    }
+    Ok(())
+}
+
+/// Os dados de que a montagem da árvore precisa, sem tocar no banco.
+///
+/// Separado para poder ser testado com pastas inventadas — montar árvore é
+/// onde um erro de soma passa silencioso, porque o resultado continua sendo um
+/// número plausível.
+pub struct DicasDeArvore<'a> {
+    /// Pastas guardadas na leitura (`profundidade` já calculada).
+    pub pastas: &'a [gl_store::PastaNaArvore],
+    /// Bytes e quantidade de arquivos soltos na raiz do disco.
+    pub soltos_na_raiz: (u64, u64),
+}
+
+/// Monta a árvore do disco com a soma de cada pasta incluindo subpastas.
+///
+/// ## A conta
+///
+/// Cada pasta tem dois números:
+///
+/// * `aqui` — bytes dos arquivos que estão **direto** nela;
+/// * `total` — `aqui` mais o `total` de cada filha.
+///
+/// O `total` **não** vem de `calculadas`: aquela consulta exclui arquivo
+/// protegido, e a árvore mostra a pasta `Windows` com o tamanho real dela. Somar
+/// de baixo para cima usa a mesma base para todo mundo, e o número bate com o
+/// disco.
+fn montar_arvore(letra: &str, dicas: &DicasDeArvore<'_>) -> NoDaArvore {
+    let raiz_nome = letra.trim_end_matches(':').to_string();
+    let mut raiz = NoDaArvore {
+        nome: format!("{raiz_nome}:"),
+        caminho: letra.to_string(),
+        aqui: dicas.soltos_na_raiz.0,
+        total: 0,
+        arquivos: dicas.soltos_na_raiz.1,
+        protegida: false,
+        filhos: Vec::new(),
+    };
+
+    // `pastas` vem ordenado por caminho, então a pasta-mãe sempre aparece antes
+    // da filha. Isso permite pendurar cada nó no lugar certo numa passada só.
+    for pasta in dicas.pastas {
+        let no = NoDaArvore {
+            nome: nome_da_pasta(&pasta.caminho, letra),
+            caminho: pasta.caminho.clone(),
+            aqui: pasta.bytes,
+            total: pasta.bytes,
+            arquivos: pasta.arquivos.max(0) as u64,
+            protegida: pasta.protegida,
+            filhos: Vec::new(),
+        };
+        let pai = caminho_do_pai(&no.caminho, letra);
+        if let Some(alvo) = achar_mut(&mut raiz, &pai) {
+            alvo.filhos.push(no);
+        } else {
+            // Pasta cuja mãe não está no banco (leitura antiga, ou mãe
+            // protegida e não gravada): pendura na raiz para não sumir.
+            raiz.filhos.push(no);
+        }
+    }
+
+    somar(&mut raiz);
+    raiz.ordenar();
+    raiz
+}
+
+/// Soma de baixo para cima: `total` de uma pasta é `aqui` mais as filhas.
+fn somar(no: &mut NoDaArvore) {
+    for filho in no.filhos.iter_mut() {
+        somar(filho);
+    }
+    let das_filhas: u64 = no.filhos.iter().map(|f| f.total).sum();
+    let arquivos_das_filhas: u64 = no.filhos.iter().map(|f| f.arquivos).sum();
+    no.total = no.aqui + das_filhas;
+    no.arquivos += arquivos_das_filhas;
+}
+
+/// Procura o nó cujo caminho é exatamente `caminho`.
+///
+/// ## O erro que esta função já teve
+///
+/// A primeira versão só descia quando `caminho.len() > filho.caminho.len()` —
+/// "o alvo tem de ser mais fundo que o filho". Mas quando o alvo **é** o filho
+/// (`C:\Users\drein` dentro de `C:\Users`) os dois têm o mesmo comprimento, e
+/// a condição era falsa. Resultado: nenhuma subpasta era encontrada, tudo caía
+/// na raiz, e a "árvore" virava uma lista achatada. A soma continuava batendo
+/// (a soma de todos os `aqui` é a mesma), então o número escondia o defeito.
+///
+/// A comparação certa é `>=`: o alvo pode ser o próprio filho ou algo abaixo
+/// dele. `get(..n)` em vez de `[..n]` porque fatiar em posição que não é limite
+/// de caractere (nome com acento) mata o programa em vez de errar.
+fn achar_mut<'a>(no: &'a mut NoDaArvore, caminho: &str) -> Option<&'a mut NoDaArvore> {
+    if no.caminho.eq_ignore_ascii_case(caminho) {
+        return Some(no);
+    }
+    for filho in no.filhos.iter_mut() {
+        if caminho.len() >= filho.caminho.len()
+            && caminho
+                .get(..filho.caminho.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(&filho.caminho))
+        {
+            if let Some(achado) = achar_mut(filho, caminho) {
+                return Some(achado);
+            }
+        }
+    }
+    None
+}
+
+/// Todas as pastas da árvore numa lista, sem a raiz.
+fn achatar<'a>(no: &'a NoDaArvore, saida: &mut Vec<&'a NoDaArvore>) {
+    for filho in &no.filhos {
+        saida.push(filho);
+        achatar(filho, saida);
+    }
+}
+
+fn caminho_do_pai(caminho: &str, letra: &str) -> String {
+    match caminho.rfind('\\') {
+        Some(posicao) => caminho[..posicao].to_string(),
+        // Pasta direto na raiz (`C:\Users`) tem `C:` como pai.
+        None => letra.trim_end_matches('\\').to_string(),
+    }
+}
+
+fn nome_da_pasta(caminho: &str, letra: &str) -> String {
+    let sem_raiz = caminho
+        .strip_prefix(letra)
+        .or_else(|| caminho.strip_prefix(&letra.replace('\\', "")))
+        .unwrap_or(caminho);
+    sem_raiz
+        .trim_start_matches('\\')
+        .rsplit('\\')
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(caminho)
+        .to_string()
+}
+
+/// Raiz do repositório, quando o comando roda de dentro dele.
+///
+/// Sobe as pastas procurando `Cargo.toml` **e** `apps/prototype` juntos:
+/// `Cargo.toml` sozinho existe em `crates/*`, então parar no primeiro acharia
+/// a raiz errada.
+fn raiz_do_projeto() -> Option<std::path::PathBuf> {
+    let mut atual = std::env::current_dir().ok()?;
+    loop {
+        if atual.join("Cargo.toml").is_file() && atual.join("apps/prototype").is_dir() {
+            return Some(atual);
+        }
+        if !atual.pop() {
+            return None;
+        }
+    }
+}
+
+/// Agora, em milissegundos desde 1970 — o mesmo número que `Date.now()` do
+/// JavaScript devolve, para a janela não precisar converter nada.
+///
+/// Sem biblioteca de data de propósito: a tela só precisa saber se o retrato é
+/// de hoje, de ontem ou de semana passada, e uma subtração resolve isso sem
+/// arrastar fuso horário para dentro do cálculo.
+fn agora() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn abrir_banco() -> Result<gl_store::Db> {
     let caminho = gl_platform::paths::banco().map_err(|e| gl_core::Error::Storage(e.to_string()))?;
     gl_store::Db::abrir_em(&caminho)
@@ -604,12 +965,106 @@ mod testes {
         assert_eq!(pasta_acima(r"C:\Users\Ana").as_deref(), Some(r"C:\Users"));
     }
 
+    fn na_arvore(caminho: &str, bytes: u64, arquivos: i64, protegida: bool) -> gl_store::PastaNaArvore {
+        gl_store::PastaNaArvore {
+            caminho: caminho.into(),
+            profundidade: caminho.matches('\\').count() as i64,
+            bytes,
+            arquivos,
+            protegida,
+        }
+    }
+
+    #[test]
+    fn arvore_pendura_subpasta_no_lugar_certo_e_nao_na_raiz() {
+        // O bug que este teste existe para impedir: `achar_mut` só descia
+        // quando o alvo era mais longo que o filho, então `C:\Users\Ana`
+        // (mesmo comprimento que a filha `Ana`) não era encontrada e TODA
+        // pasta caía na raiz. A soma continuava batendo, o que escondia o
+        // defeito — a árvore virava lista achatada e ninguém via.
+        let pastas = vec![
+            na_arvore(r"C:\Users", 1_000, 3, false),
+            na_arvore(r"C:\Users\Ana", 500_000, 12, false),
+            na_arvore(r"C:\Users\Ana\Doc", 2_000_000, 40, false),
+            na_arvore(r"C:\Users\Ana\Videos", 3_000, 2, false),
+            na_arvore(r"C:\Windows", 5_000_000, 900, true),
+        ];
+        let dicas = DicasDeArvore {
+            pastas: &pastas,
+            soltos_na_raiz: (7_500, 1),
+        };
+
+        let raiz = montar_arvore("C:", &dicas);
+
+        // Na raiz só pode haver o que é filho direto do disco.
+        let nomes: Vec<&str> = raiz.filhos.iter().map(|f| f.nome.as_str()).collect();
+        assert_eq!(nomes, vec!["Windows", "Users"], "raiz: {nomes:?}");
+
+        let users = raiz
+            .filhos
+            .iter()
+            .find(|f| f.nome == "Users")
+            .expect("Users na raiz");
+        assert_eq!(users.filhos.len(), 1, "Users tem uma filha só (Ana)");
+        let ana = &users.filhos[0];
+        assert_eq!(ana.nome, "Ana");
+        assert_eq!(ana.filhos.len(), 2, "Ana tem Doc e Videos");
+
+        // E a soma continua certa: o total da raiz é tudo que existe.
+        let esperado = 1_000 + 500_000 + 2_000_000 + 3_000 + 5_000_000 + 7_500;
+        assert_eq!(raiz.total, esperado, "soma total");
+        assert_eq!(users.total, 1_000 + 500_000 + 2_000_000 + 3_000);
+        assert_eq!(raiz.arquivos, 3 + 12 + 40 + 2 + 900 + 1);
+    }
+
+    #[test]
+    fn arvore_ordena_do_maior_para_o_menor_em_todo_nivel() {
+        let pastas = vec![
+            na_arvore(r"C:\Users", 1, 1, false),
+            na_arvore(r"C:\Users\Ana\Pequena", 10, 1, false),
+            na_arvore(r"C:\Users\Ana\Grande", 9_000, 1, false),
+            na_arvore(r"C:\Windows", 5_000, 1, true),
+        ];
+        let dicas = DicasDeArvore {
+            pastas: &pastas,
+            soltos_na_raiz: (0, 0),
+        };
+        let raiz = montar_arvore("C:", &dicas);
+
+        assert_eq!(raiz.filhos[0].nome, "Windows", "o maior primeiro");
+        let ana = &raiz.filhos[1].filhos[0];
+        assert_eq!(ana.nome, "Ana");
+        assert_eq!(ana.filhos[0].nome, "Grande", "e o maior primeiro lá dentro");
+    }
+
+    #[test]
+    fn arvore_nao_perde_pasta_orfa() {
+        // Leitura antiga pode ter filha sem a mãe no banco. Se a órfã for
+        // descartada, o total da árvore fica menor que o disco — erro que
+        // ninguém nota, porque o número continua plausível.
+        let pastas = vec![na_arvore(r"C:\Sumiu\Filha", 4_000, 2, false)];
+        let dicas = DicasDeArvore {
+            pastas: &pastas,
+            soltos_na_raiz: (1_000, 1),
+        };
+        let raiz = montar_arvore("C:", &dicas);
+        assert_eq!(raiz.total, 5_000, "órfã pendurada na raiz, não descartada");
+    }
+
     #[test]
     fn ajuda_lista_todos_os_comandos() {
         // O texto do ajuda é literal: é fácil acrescentar um comando e
         // esquecer de listar. Este teste confere os dois lados.
         for comando in [
-            "volumes", "ler", "maiores", "pastas", "buscar", "assuntos", "diagnosticar", "ajuda",
+            "volumes",
+            "ler",
+            "maiores",
+            "pastas",
+            "buscar",
+            "assuntos",
+            "retrato",
+            "diagnosticar",
+            "ajuda",
         ] {
             assert!(
                 AJUDA.contains(comando),

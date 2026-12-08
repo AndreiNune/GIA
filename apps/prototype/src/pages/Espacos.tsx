@@ -4,6 +4,7 @@ import { Icon, type IconName } from "../components/Icons";
 import { useStore } from "../lib/store";
 import { volumes } from "../data/mock";
 import { formatBytes, formatDate } from "../lib/format";
+import { ArvoreDoDisco } from "../components/ArvoreDoDisco";
 
 const kindIcon = (kind: string): IconName =>
   kind.includes("SSD") ? "zap" : kind.includes("HD") ? "hard-drive" : kind.includes("Pendrive") ? "drive" : "cloud";
@@ -118,6 +119,10 @@ export function Espacos() {
           );
         })}
       </div>
+
+      {/* A árvore do disco de verdade. Fica antes dos detalhes porque é a
+          pergunta que a pessoa faz primeiro: "o que está ocupando espaço?". */}
+      <ArvoreDoDisco />
 
       <div className="grid grid--2">
         <Card>

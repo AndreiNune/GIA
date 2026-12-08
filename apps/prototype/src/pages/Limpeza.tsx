@@ -8,6 +8,8 @@ import { categoriasComCor } from "../lib/categorias";
 import { disposableReasons, files } from "../data/mock";
 import { formatBytes, formatNumber } from "../lib/format";
 
+const CHAVE_INSTALADORES = "guilume.limpeza.instaladores.v1";
+
 /** Motivos em linguagem de uso, sem termos técnicos. */
 const MOTIVOS: Record<string, { label: string; hint: string }> = {
   dup: { label: "Cópias repetidas", hint: "conteúdo idêntico" },
@@ -25,13 +27,53 @@ export function Limpeza() {
 
   const cores = Object.fromEntries(categoriasComCor(categoryColors).map((c) => [c.id, c.color]));
 
-  const candidates = useMemo(
+  // Instaladores ficam **fora** da lista por padrão. Foi escolha de quem usa:
+  // um `setup.exe` guardado numa pasta qualquer é decisão da pessoa, não sobra
+  // do sistema, e sugestão errada ensina a desconfiar de todas as outras.
+  // O que sai da lista não sai do computador: continua no inventário, e um
+  // clique traz de volta.
+  const [mostrarInstaladores, setMostrarInstaladores] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_INSTALADORES) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const alternarInstaladores = () => {
+    setMostrarInstaladores((antes) => {
+      try {
+        localStorage.setItem(CHAVE_INSTALADORES, antes ? "0" : "1");
+      } catch {
+        /* preferência não gravada: não é motivo para quebrar a tela */
+      }
+      return !antes;
+    });
+  };
+
+  const candidatos = useMemo(
     () =>
       files
         .filter((f) => f.disposable && !deferred.has(f.id))
-        .filter((f) => (minScore ? (f.disposableScore ?? 0) >= minScore : true))
-        .sort((a, b) => (b.disposableScore ?? 0) - (a.disposableScore ?? 0)),
+        .filter((f) => (minScore ? (f.disposableScore ?? 0) >= minScore : true)),
     [deferred, minScore],
+  );
+
+  const ocultos = useMemo(
+    () =>
+      mostrarInstaladores
+        ? []
+        : candidatos.filter((f) => f.kind === "instalador"),
+    [candidatos, mostrarInstaladores],
+  );
+
+  const candidates = useMemo(
+    () =>
+      (mostrarInstaladores
+        ? candidatos
+        : candidatos.filter((f) => f.kind !== "instalador")
+      ).sort((a, b) => (b.disposableScore ?? 0) - (a.disposableScore ?? 0)),
+    [candidatos, mostrarInstaladores],
   );
 
   const selectedFiles = files.filter((f) => selected.has(f.id));
@@ -153,6 +195,45 @@ export function Limpeza() {
             </div>
           }
         />
+        {ocultos.length > 0 && (
+          <div
+            className="row-gap"
+            style={{
+              gap: 10,
+              padding: "10px var(--sp-4)",
+              borderBottom: "1px solid var(--border)",
+            }}
+          >
+            <Icon name="info" size={14} style={{ color: "var(--text-faint)" }} />
+            <span className="tiny muted" style={{ flex: 1 }}>
+              {ocultos.length === 1
+                ? "1 instalador ficou de fora desta lista"
+                : `${ocultos.length} instaladores ficaram de fora desta lista`}
+              . Programa guardado numa pasta é escolha sua, não sobra do sistema.
+            </span>
+            <button className="btn btn--sm btn--quiet" onClick={alternarInstaladores}>
+              <Icon name="eye" size={13} /> Mostrar mesmo assim
+            </button>
+          </div>
+        )}
+        {mostrarInstaladores && (
+          <div
+            className="row-gap"
+            style={{
+              gap: 10,
+              padding: "10px var(--sp-4)",
+              borderBottom: "1px solid var(--border)",
+            }}
+          >
+            <Icon name="eye" size={14} style={{ color: "var(--text-faint)" }} />
+            <span className="tiny muted" style={{ flex: 1 }}>
+              Os instaladores estão aparecendo. Eles continuam sendo escolha sua.
+            </span>
+            <button className="btn btn--sm btn--quiet" onClick={alternarInstaladores}>
+              <Icon name="x" size={13} /> Esconder de novo
+            </button>
+          </div>
+        )}
         {candidates.length === 0 ? (
           <Empty
             icon="check-circle"

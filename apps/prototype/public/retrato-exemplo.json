@@ -1,0 +1,631 @@
+{
+  "formato": 1,
+  "gerado_em": 1796768478898,
+  "disco": {
+    "letra": "C:",
+    "rotulo": "Windows",
+    "total": 549755813888,
+    "livre": 126701535232
+  },
+  "maiores_pastas": [
+    {
+      "caminho": "C:\\Windows",
+      "total": 29360128000,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Program Files",
+      "total": 18874368000,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Program Files (x86)",
+      "total": 12582912000,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users",
+      "total": 9295626240,
+      "arquivos": 3812
+    },
+    {
+      "caminho": "C:\\Users\\ana",
+      "total": 9291431936,
+      "arquivos": 3812
+    },
+    {
+      "caminho": "C:\\ProgramData",
+      "total": 6291456000,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Saved Games",
+      "total": 4824498176,
+      "arquivos": 3812
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Saved Games\\My Games",
+      "total": 4823449600,
+      "arquivos": 3812
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)",
+      "total": 2239758336,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Saved Games\\My Games\\Warface",
+      "total": 1258291200,
+      "arquivos": 2134
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Saved Games\\My Games\\Warchaos",
+      "total": 1153433600,
+      "arquivos": 1678
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents",
+      "total": 1075838976,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO",
+      "total": 1056964608,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex",
+      "total": 964689920,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\AppData",
+      "total": 943718400,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21",
+      "total": 838860800,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Roteiroos",
+      "total": 773849088,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Roteiroos\\Cloud",
+      "total": 772800512,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos",
+      "total": 715128832,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad",
+      "total": 713031680,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work",
+      "total": 587202560,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos",
+      "total": 536870912,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean",
+      "total": 461373440,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos\\Spawn",
+      "total": 432013312,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Generation",
+      "total": 352321536,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project",
+      "total": 346030080,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Curso3D",
+      "total": 320864256,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project\\front",
+      "total": 230686720,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Generation\\Como funciona a internet",
+      "total": 176160768,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala",
+      "total": 167772160,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project\\front\\node_modules",
+      "total": 115343360,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Microsoft",
+      "total": 94371840,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala\\Carlos",
+      "total": 88080384,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Downloads",
+      "total": 83886080,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos\\Kartos - God Father",
+      "total": 81788928,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala\\Vini",
+      "total": 77594624,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\My Games",
+      "total": 69206016,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Microsoft\\Power BI Desktop Store App",
+      "total": 47185920,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Documents\\My Games\\Core\\Saved",
+      "total": 46137344,
+      "arquivos": 0
+    },
+    {
+      "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Livros",
+      "total": 35651584,
+      "arquivos": 0
+    }
+  ],
+  "arvore": {
+    "nome": "C:",
+    "caminho": "C:",
+    "aqui": 8388608,
+    "total": 76412878848,
+    "arquivos": 3812,
+    "protegida": false,
+    "filhos": [
+      {
+        "nome": "Windows",
+        "caminho": "C:\\Windows",
+        "aqui": 29360128000,
+        "total": 29360128000,
+        "arquivos": 0,
+        "protegida": true,
+        "filhos": []
+      },
+      {
+        "nome": "Program Files",
+        "caminho": "C:\\Program Files",
+        "aqui": 18874368000,
+        "total": 18874368000,
+        "arquivos": 0,
+        "protegida": true,
+        "filhos": []
+      },
+      {
+        "nome": "Program Files (x86)",
+        "caminho": "C:\\Program Files (x86)",
+        "aqui": 12582912000,
+        "total": 12582912000,
+        "arquivos": 0,
+        "protegida": true,
+        "filhos": []
+      },
+      {
+        "nome": "Users",
+        "caminho": "C:\\Users",
+        "aqui": 4194304,
+        "total": 9295626240,
+        "arquivos": 3812,
+        "protegida": false,
+        "filhos": [
+          {
+            "nome": "ana",
+            "caminho": "C:\\Users\\ana",
+            "aqui": 15728640,
+            "total": 9291431936,
+            "arquivos": 3812,
+            "protegida": false,
+            "filhos": [
+              {
+                "nome": "Meu Drive (exemplo@exemplo.com)",
+                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)",
+                "aqui": 20971520,
+                "total": 2239758336,
+                "arquivos": 0,
+                "protegida": false,
+                "filhos": [
+                  {
+                    "nome": "FACUL2ºANO",
+                    "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO",
+                    "aqui": 20971520,
+                    "total": 1056964608,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Curso3D",
+                        "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Curso3D",
+                        "aqui": 320864256,
+                        "total": 320864256,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": []
+                      },
+                      {
+                        "nome": "Modelos",
+                        "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos",
+                        "aqui": 10485760,
+                        "total": 715128832,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": [
+                          {
+                            "nome": "Meus Modelos",
+                            "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos",
+                            "aqui": 5242880,
+                            "total": 536870912,
+                            "arquivos": 0,
+                            "protegida": false,
+                            "filhos": [
+                              {
+                                "nome": "Spawn",
+                                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos\\Spawn",
+                                "aqui": 432013312,
+                                "total": 432013312,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": []
+                              },
+                              {
+                                "nome": "Kartos - God Father",
+                                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos\\Kartos - God Father",
+                                "aqui": 81788928,
+                                "total": 81788928,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": []
+                              },
+                              {
+                                "nome": "Dummy 13",
+                                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Meus Modelos\\Dummy 13",
+                                "aqui": 17825792,
+                                "total": 17825792,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": []
+                              }
+                            ]
+                          },
+                          {
+                            "nome": "Modelos Sala",
+                            "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala",
+                            "aqui": 2097152,
+                            "total": 167772160,
+                            "arquivos": 0,
+                            "protegida": false,
+                            "filhos": [
+                              {
+                                "nome": "Carlos",
+                                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala\\Carlos",
+                                "aqui": 88080384,
+                                "total": 88080384,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": []
+                              },
+                              {
+                                "nome": "Vini",
+                                "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\FACUL2ºANO\\Modelos\\Modelos Sala\\Vini",
+                                "aqui": 77594624,
+                                "total": 77594624,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": []
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "nome": "Roteiroos",
+                    "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Roteiroos",
+                    "aqui": 1048576,
+                    "total": 773849088,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Cloud",
+                        "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Roteiroos\\Cloud",
+                        "aqui": 772800512,
+                        "total": 772800512,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": []
+                      }
+                    ]
+                  },
+                  {
+                    "nome": "Generation",
+                    "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Generation",
+                    "aqui": 176160768,
+                    "total": 352321536,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Como funciona a internet",
+                        "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Generation\\Como funciona a internet",
+                        "aqui": 176160768,
+                        "total": 176160768,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": []
+                      }
+                    ]
+                  },
+                  {
+                    "nome": "Livros",
+                    "caminho": "C:\\Users\\ana\\Meu Drive (exemplo@exemplo.com)\\Livros",
+                    "aqui": 35651584,
+                    "total": 35651584,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": []
+                  }
+                ]
+              },
+              {
+                "nome": "Documents",
+                "caminho": "C:\\Users\\ana\\Documents",
+                "aqui": 41943040,
+                "total": 1075838976,
+                "arquivos": 0,
+                "protegida": false,
+                "filhos": [
+                  {
+                    "nome": "Codex",
+                    "caminho": "C:\\Users\\ana\\Documents\\Codex",
+                    "aqui": 125829120,
+                    "total": 964689920,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Codex",
+                        "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21",
+                        "aqui": 125829120,
+                        "total": 838860800,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": [
+                          {
+                            "nome": "dad",
+                            "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad",
+                            "aqui": 125829120,
+                            "total": 713031680,
+                            "arquivos": 0,
+                            "protegida": false,
+                            "filhos": [
+                              {
+                                "nome": "work",
+                                "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work",
+                                "aqui": 125829120,
+                                "total": 587202560,
+                                "arquivos": 0,
+                                "protegida": false,
+                                "filhos": [
+                                  {
+                                    "nome": "hotel-project-clean",
+                                    "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean",
+                                    "aqui": 115343360,
+                                    "total": 461373440,
+                                    "arquivos": 0,
+                                    "protegida": false,
+                                    "filhos": [
+                                      {
+                                        "nome": "hotel-project",
+                                        "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project",
+                                        "aqui": 115343360,
+                                        "total": 346030080,
+                                        "arquivos": 0,
+                                        "protegida": false,
+                                        "filhos": [
+                                          {
+                                            "nome": "front",
+                                            "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project\\front",
+                                            "aqui": 115343360,
+                                            "total": 230686720,
+                                            "arquivos": 0,
+                                            "protegida": false,
+                                            "filhos": [
+                                              {
+                                                "nome": "node_modules",
+                                                "caminho": "C:\\Users\\ana\\Documents\\Codex\\2026-10-21\\dad\\work\\hotel-project-clean\\hotel-project\\front\\node_modules",
+                                                "aqui": 115343360,
+                                                "total": 115343360,
+                                                "arquivos": 0,
+                                                "protegida": true,
+                                                "filhos": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "nome": "My Games",
+                    "caminho": "C:\\Users\\ana\\Documents\\My Games",
+                    "aqui": 23068672,
+                    "total": 69206016,
+                    "arquivos": 0,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Saved",
+                        "caminho": "C:\\Users\\ana\\Documents\\My Games\\Core\\Saved",
+                        "aqui": 23068672,
+                        "total": 46137344,
+                        "arquivos": 0,
+                        "protegida": false,
+                        "filhos": [
+                          {
+                            "nome": "Cache",
+                            "caminho": "C:\\Users\\ana\\Documents\\My Games\\Core\\Saved\\Cache",
+                            "aqui": 23068672,
+                            "total": 23068672,
+                            "arquivos": 0,
+                            "protegida": true,
+                            "filhos": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "nome": "Downloads",
+                "caminho": "C:\\Users\\ana\\Downloads",
+                "aqui": 83886080,
+                "total": 83886080,
+                "arquivos": 0,
+                "protegida": false,
+                "filhos": []
+              },
+              {
+                "nome": "Saved Games",
+                "caminho": "C:\\Users\\ana\\Saved Games",
+                "aqui": 1048576,
+                "total": 4824498176,
+                "arquivos": 3812,
+                "protegida": false,
+                "filhos": [
+                  {
+                    "nome": "My Games",
+                    "caminho": "C:\\Users\\ana\\Saved Games\\My Games",
+                    "aqui": 2411724800,
+                    "total": 4823449600,
+                    "arquivos": 3812,
+                    "protegida": false,
+                    "filhos": [
+                      {
+                        "nome": "Warface",
+                        "caminho": "C:\\Users\\ana\\Saved Games\\My Games\\Warface",
+                        "aqui": 1258291200,
+                        "total": 1258291200,
+                        "arquivos": 2134,
+                        "protegida": false,
+                        "filhos": []
+                      },
+                      {
+                        "nome": "Warchaos",
+                        "caminho": "C:\\Users\\ana\\Saved Games\\My Games\\Warchaos",
+                        "aqui": 1153433600,
+                        "total": 1153433600,
+                        "arquivos": 1678,
+                        "protegida": false,
+                        "filhos": []
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "nome": "AppData",
+                "caminho": "C:\\Users\\ana\\AppData",
+                "aqui": 943718400,
+                "total": 943718400,
+                "arquivos": 0,
+                "protegida": true,
+                "filhos": []
+              },
+              {
+                "nome": ".skiko",
+                "caminho": "C:\\Users\\ana\\.skiko",
+                "aqui": 13631488,
+                "total": 13631488,
+                "arquivos": 0,
+                "protegida": true,
+                "filhos": []
+              },
+              {
+                "nome": "Microsoft",
+                "caminho": "C:\\Users\\ana\\Microsoft",
+                "aqui": 47185920,
+                "total": 94371840,
+                "arquivos": 0,
+                "protegida": false,
+                "filhos": [
+                  {
+                    "nome": "Power BI Desktop Store App",
+                    "caminho": "C:\\Users\\ana\\Microsoft\\Power BI Desktop Store App",
+                    "aqui": 47185920,
+                    "total": 47185920,
+                    "arquivos": 0,
+                    "protegida": true,
+                    "filhos": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "nome": "ProgramData",
+        "caminho": "C:\\ProgramData",
+        "aqui": 6291456000,
+        "total": 6291456000,
+        "arquivos": 0,
+        "protegida": true,
+        "filhos": []
+      }
+    ]
+  }
+}

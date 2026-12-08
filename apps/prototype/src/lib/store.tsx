@@ -9,6 +9,7 @@ import {
 } from "react";
 import { files, plans as seedPlans, type FileEntry, type Plan } from "../data/mock";
 import { DEFAULT_MODULES, moduleById, type ModuleId } from "../data/modules";
+import { acharNaArvore, carregarRetrato, type NoDaArvore, type Origem } from "./retrato";
 
 export type RouteId = ModuleId;
 
@@ -58,6 +59,23 @@ interface Store {
   /** "Como usar": tópico aberto */
   guideTopic: string | null;
   setGuideTopic: (id: string | null) => void;
+
+  /**
+   * De onde vêm os números da tela: do disco de verdade (`real`) ou do exemplo
+   * (`exemplo`). A tela **precisa** mostrar isso — número de exemplo sem aviso
+   * faz a pessoa achar que o Guilume leu o computador dela.
+   */
+  origem: Origem | null;
+  recarregarRetrato: () => void;
+  carregando: boolean;
+
+  /**
+   * A pasta aberta na tela de arquivos, quando se navega o disco de verdade.
+   * `null` significa "não estou navegando"; a tela então usa o exemplo.
+   */
+  pastaAberta: NoDaArvore | null;
+  abrirPasta: (caminho: string) => void;
+  subirPasta: () => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -85,10 +103,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [deferred, setDeferred] = useState<Set<string>>(new Set());
   const [activeCategory, setActiveCategory] = useState("jogos");
   const [guideTopic, setGuideTopic] = useState<string | null>(null);
+  const [origem, setOrigem] = useState<Origem | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [pastaAberta, setPastaAberta] = useState<NoDaArvore | null>(null);
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     localStorage.setItem(NAV_KEY, JSON.stringify(visibleModules));
   }, [visibleModules]);
+
+  // Uma vez ao abrir: tenta o retrato do disco de verdade. Se não houver
+  // arquivo, a tela segue com o exemplo e avisa — nunca quebra.
+  useEffect(() => {
+    const controle = new AbortController();
+    let vivo = true;
+    setCarregando(true);
+
+    carregarRetrato("C", controle.signal)
+      .then((resultado) => {
+        if (!vivo) return;
+        setOrigem(resultado);
+        // Começa na raiz do disco: é o panorama que a pessoa espera ver.
+        setPastaAberta(resultado.tipo === "real" ? resultado.retrato.arvore : null);
+      })
+      .catch(() => {
+        /* abortado: outra tentativa assumiu */
+      })
+      .finally(() => {
+        if (vivo) setCarregando(false);
+      });
+
+    return () => {
+      vivo = false;
+      controle.abort();
+    };
+  }, [tentativa]);
+
+  const recarregarRetrato = useCallback(() => setTentativa((n) => n + 1), []);
+
+  const abrirPasta = useCallback(
+    (caminho: string) => {
+      if (origem?.tipo !== "real") return;
+      const achado = acharNaArvore(origem.retrato.arvore, caminho);
+      // Caminho que a árvore não conhece (leitura antiga): ignora em vez de
+      // abrir uma tela vazia e deixar a pessoa sem saber o que houve.
+      if (achado) setPastaAberta(achado);
+    },
+    [origem],
+  );
+
+  const subirPasta = useCallback(() => {
+    if (origem?.tipo !== "real" || !pastaAberta) return;
+    const raiz = origem.retrato.arvore;
+    if (pastaAberta.caminho.toLowerCase() === raiz.caminho.toLowerCase()) return;
+
+    const posicao = pastaAberta.caminho.replace(/\+$/, "").lastIndexOf("\\");
+    const acima = posicao === -1 ? raiz.caminho : pastaAberta.caminho.slice(0, posicao);
+    const achado = acharNaArvore(raiz, acima);
+    setPastaAberta(achado ?? raiz);
+  }, [origem, pastaAberta]);
 
   const go = useCallback((r: RouteId) => {
     setRoute(r);
@@ -187,6 +260,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setActiveCategory,
       guideTopic,
       setGuideTopic,
+      origem,
+      recarregarRetrato,
+      carregando,
+      pastaAberta,
+      abrirPasta,
+      subirPasta,
     }),
     [
       route,
@@ -213,6 +292,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deferFile,
       activeCategory,
       guideTopic,
+      origem,
+      recarregarRetrato,
+      carregando,
+      pastaAberta,
+      abrirPasta,
+      subirPasta,
     ],
   );
 

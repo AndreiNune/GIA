@@ -34,3 +34,8 @@ guilume-data/
 
 # Rust
 **/*.rs.bk
+
+# retrato do disco: é dado da máquina de quem roda, não do projeto.
+# `guilume retrato C:` recria. O `exemplo` abaixo é o que o teste usa.
+apps/prototype/public/retrato-*.json
+!apps/prototype/public/retrato-exemplo.json

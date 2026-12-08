@@ -17,3 +17,5 @@ gl-core.workspace = true
 gl-platform.workspace = true
 gl-store.workspace = true
 gl-scanner.workspace = true
+serde.workspace = true
+serde_json.workspace = true

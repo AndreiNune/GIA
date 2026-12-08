@@ -444,6 +444,25 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
     Ok(())
 }
 
+/// `true` quando o nome da pasta já diz o que ela é para quem lê.
+///
+/// `Videos`, `Documentos` e `modelscache` dizem. `B025592` e `WT6A_INF` são
+/// códigos de instalador — para esses, o caminho completo informa mais.
+///
+/// O critério é grosseiro de propósito: um nome "explica" quando tem vogal,
+/// minúscula e menos de 40% de dígitos. Um `a2v2` cai no caminho completo, o
+/// que é aceitável — errar mostrando mais informação é melhor que errar
+/// mostrando menos.
+fn nome_explica(nome: &str) -> bool {
+    let letras = nome.chars().filter(|c| c.is_alphabetic()).count();
+    let digitos = nome.chars().filter(|c| c.is_ascii_digit()).count();
+    let tem_vogal = nome.chars().any(|c| "aeiouAEIOU".contains(c));
+    let tem_minuscula = nome.chars().any(|c| c.is_lowercase());
+    let proporcao_digitos = digitos as f64 / (letras + digitos).max(1) as f64;
+
+    tem_vogal && tem_minuscula && proporcao_digitos < 0.4
+}
+
 /// `C:\Users\Ana\Videos` → `Videos`.
 fn nome_da_pasta(caminho: &str) -> &str {
     caminho.rsplit('\\').next().unwrap_or(caminho)

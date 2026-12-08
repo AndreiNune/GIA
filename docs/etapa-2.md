@@ -882,3 +882,63 @@ dígitos, sem vogal, sem minúscula), aparece o caminho completo:
 
 `Videos`, `Documentos` e `modelscache` continuam aparecendo pelo nome, que é
 mais curto e diz o mesmo.
+
+## 18. Décima sexta rodada: a função não existia
+
+```
+error[E0425]: cannot find function `nome_explica` in this scope
+  --> crates\gl-cli\src\main.rs:433:24
+```
+
+**O texto da função nunca entrou no arquivo.** Eu ia inseri-la ancorando num
+comentário (`/// `C:\Users\Ana\Videos` → `Videos`.`). O comentário tem barras
+invertidas; na substituição que fiz pelo Python, elas não casaram, e o bloco
+inteiro — comentário e função — foi descartado silenciosamente. Restou a
+chamada.
+
+Já tinha acontecido antes por outro motivo: o mesmo tipo de substituição
+colocou uma função nova **dentro** de outra. Nas duas vezes o sintoma foi o
+mesmo: o compilador do usuário achou a inconsistência, e eu não.
+
+### A resposta: um verificador que roda aqui
+
+Não tenho `rustc` neste sandbox. O que tenho é a árvore sintática. Criei
+`tools/verificar.py`, com cinco checagens — cada uma delas existe porque uma
+classe já quebrou a compilação pelo menos uma vez:
+
+| Checagem | Erro que ela pega |
+| --- | --- |
+| sintaxe | erro de chaves/parênteses |
+| escapes em literal | `"C:\Users"` (string comum com caminho do Windows) |
+| chamadas não resolvidas | `nome_explica` (função que não existe) |
+| mutabilidade | `&mut self` em receptor sem `mut` (3×) |
+| atribuição | atribuir a variável sem `mut` |
+
+A checagem de chamadas extrai os identificadores chamados e os declarados
+(funções, `const`, closures via `let`, parâmetros) e aponta o que sobra.
+Ignora o que vem de fora: prelude (`Some`, `Ok`), importados por `use`,
+qualificados com `::` e tipos gerados por macro (`id_type!(FileId, …)`).
+
+### Prova de que funciona
+
+Reintroduzi o bug de propósito — removi `nome_explica` — e rodei:
+
+```
+FALHOU chamadas nao resolvidas: 1
+    crates/gl-cli/src/main.rs:433: chama `nome_explica` mas nada declara
+```
+
+Mesma linha do erro do compilador (`433:24`). Depois restaurei e voltou a
+"tudo limpo".
+
+Não substitui `cargo test` — não vê tipos, traits, lifetimes, nem erro de SQL.
+Mas as quatro classes que me custaram rodadas inteiras estão cobertas, e rodam
+em 0,6 segundo aqui.
+
+### O padrão, mais uma vez
+
+Todas as rodadas de erro deste projeto caíram numa de duas formas:
+**informação que eu supus** (comportamento do código, significado do dado,
+documentação como mecanismo, texto que eu achava ter escrito) ou **verificação
+que eu não tinha**. A resposta certa não é ter mais cuidado — é terceirizar a
+verificação para algo que roda sozinho.

@@ -82,6 +82,7 @@ Sugestões do assistente nunca se confirmam sozinhas.
 | `crates/gl-core` | Os tipos e as regras: disco, arquivo, assunto, confirmação |
 | `crates/gl-platform` | O que fala com o Windows: discos, pastas protegidas, onde ficam os dados |
 | `crates/gl-store` | Banco local (SQLite) com o índice dos discos |
+| `crates/gl-scanner` | Leitura dos discos: percorre, filtra e grava em lote |
 | `crates/gl-cli` | `guilume.exe` — diagnóstico e automação pela linha de comando |
 | `crates/gl-theme` | Cores e temas da interface em Rust (egui), incluindo cor personalizada |
 | `crates/gl-gui` | Janela do Guilume em egui |
@@ -90,6 +91,7 @@ Sugestões do assistente nunca se confirmam sozinhas.
 | `docs/aparencia.md` | Cores personalizadas, assuntos e a regra de linguagem |
 | `docs/design-system.md` | Tokens, componentes e a ponte entre protótipo e Rust |
 | `docs/etapa-1.md` | Estrutura, discos e banco: decisões e o que ainda falta |
+| `docs/etapa-2.md` | Leitura dos discos, árvore e busca |
 
 ### Rodar a interface
 
@@ -106,8 +108,11 @@ Requer Rust (1.76 ou mais novo) e, no Windows, as Ferramentas de Build do
 Visual Studio com "Desenvolvimento para desktop com C++".
 
 ```bash
-cargo test --workspace              # regras, proteção, banco, formatação
+cargo test --workspace              # regras, proteção, banco, leitura, busca
 cargo run -p gl-cli -- volumes      # discos conectados
+cargo run -p gl-cli -- ler C:       # lê o disco e guarda o inventário
+cargo run -p gl-cli -- maiores C:   # os maiores arquivos
+cargo run -p gl-cli -- buscar nota  # procura pelo nome
 cargo run -p gl-cli -- diagnosticar # onde ficam os dados, estado do banco
 cargo run -p gl-gui                 # janela do Guilume
 ```

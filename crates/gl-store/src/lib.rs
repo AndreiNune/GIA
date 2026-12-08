@@ -44,10 +44,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod arquivos;
 pub mod assuntos;
 pub mod migracoes;
 pub mod volumes;
 
+pub use arquivos::{ArquivoNovo, PastaGrande};
 use gl_core::Result;
 use rusqlite::Connection;
 use std::path::Path;

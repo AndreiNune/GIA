@@ -110,7 +110,7 @@ docs(git-flow): documenta branches e regras de release
 | Etapa (§11) | Marco | Features | Branch de release |
 | --- | --- | --- | --- |
 | 1 | estrutura, volumes, banco | `dm-core-tipos`, `dm-store-migracoes`, `dm-platform-volumes` | `release/0.1.0-alpha` |
-| 2 | varredura, árvore, busca | `dm-scanner-paralelo`, `dm-scanner-incremental`, `dm-cli-busca` | `release/0.1.0-alpha` |
+| 2 | leitura dos discos, árvore, busca | `gl-scanner-leitura`, `gl-cli-busca` (feito); `gl-scanner-incremental` (Etapa 4) | `release/0.1.0-alpha` |
 | 3 | categorização | `dm-categorize-regras`, `dm-cli-categorias` | `release/0.1.0-alpha` (Alpha 0.1, só CLI) |
 | 4 | daemon, API, MCP, esqueleto do helper | `dm-api-jsonrpc`, `dm-daemon-pipe`, `dm-helper-consentimento` | `release/0.2.0-alpha` |
 | **5** | **GUI: árvore, mapa de blocos, filtros, tarefas, cartão de consentimento** | **`ui-shell-navegacao`**, **`ui-explorador-previa`**, `ui-descartaveis-planos`, `ui-cartao-consentimento` | **`release/0.3.0-alpha`** |
@@ -161,6 +161,7 @@ GIA/
 │   ├── gl-core/                # tipos e regras (sem Windows, sem banco, sem tela)
 │   ├── gl-platform/            # discos, pastas protegidas, caminhos do Windows
 │   ├── gl-store/               # banco SQLite + migrações
+│   ├── gl-scanner/             # leitura dos discos e gravação em lote
 │   ├── gl-cli/                 # binário guilume (volumes, diagnosticar, assuntos)
 │   ├── gl-theme/               # tokens e temas claro/escuro para egui
 │   └── gl-gui/                 # binário guilume-gui (shell de navegação)

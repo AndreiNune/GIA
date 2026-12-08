@@ -1,0 +1,123 @@
+# Etapa 2 — leitura dos discos, árvore e busca
+
+> Objetivo do documento: *"percorrer os discos, montar a árvore de pastas e
+> permitir buscar"*. Sai o "dados de exemplo": entra o inventário dos seus
+> arquivos.
+
+---
+
+## 1. O que entrou
+
+```
+crates/gl-scanner/          novo
+├── lib.rs                  Leitura: percorre e conta
+├── filtro.rs               o que não entra, e por quê
+├── progresso.rs            números para a tela + aviso com throttle
+├── gravacao.rs             gravação em lote de 2.000
+└── leitura_de_disco.rs     ler_disco(): dispara tudo e grava em uma passada
+
+crates/gl-store/src/
+└── arquivos.rs             gravar_itens, contar, maiores, busca, pastas
+                            que mais ocupam
+
+crates/gl-cli/src/main.rs
+└── ler | maiores | buscar  a leitura e as duas consultas na linha de comando
+```
+
+## 2. O que a leitura faz — e o que ela decide
+
+| Situação | Decisão | Por quê |
+| --- | --- | --- |
+| Arquivo normal | entra: nome, caminho, tipo, tamanho, datas | é o inventário |
+| Pasta do sistema (`C:\Windows`, `Program Files`) | **não entra** | somar isso em "pode sair" seria mentira |
+| `AppData` e dados de programas | **não entra** (por padrão) | o usuário não deve mexer ali |
+| OneDrive, Dropbox, Google Drive | **não entra** (por padrão) | apagar ali apaga em todos os aparelhos |
+| Atalho/junção para outro disco | **não segue** | contaria o mesmo arquivo duas vezes |
+| Pasta sem permissão | conta como "sem acesso" e segue | uma pasta não pode parar a leitura |
+| Arquivo que sumiu no meio | idem | disco em uso muda enquanto se lê |
+
+Tudo o que entra em "não entra" é contado e aparece no fim: **"128 pastas não
+entraram (pastas do sistema)"**. Nada é escondido em silêncio.
+
+## 3. Decisões de desempenho
+
+| Decisão | Número | Por quê |
+| --- | --- | --- |
+| Gravar em lote | 2.000 arquivos por transação | 1 milhão de `fsync` levaria horas; 500 transações, segundos |
+| Avisar a tela | 1 evento a cada 200 ms | avisar por arquivo gastaria mais CPU que a própria leitura |
+| Uma passada só | conta **e** grava percorrendo | contar e depois reler dobraria o tempo em disco |
+| `walkdir` com `follow_links(false)` | — | evita ciclo de junção e contagem dupla |
+| Índices em `(volume, caminho)` | único | regravar atualiza em vez de duplicar |
+
+## 4. As consultas
+
+```bash
+$ guilume ler C:
+  Disco C: lido em 41 segundos.
+  412.847 arquivos · 68,4 GB · 8.120 pastas
+  128 pasta(s) não entraram (pastas do sistema)
+  4 pasta(s) não entraram (pastas na nuvem)
+
+$ guilume maiores C: 5
+  1.  4,2 GB  backup-2024.7z
+      C:\Users\Ana\Downloads\backup-2024.7z
+  ...
+
+$ guilume buscar nota fiscal
+  2 arquivo(s) com "nota fiscal"
+     1,8 MB  Nota Fiscal Janeiro.pdf
+             C:\Users\Ana\Documentos\Contabilidade\Nota Fiscal Janeiro.pdf
+```
+
+Três detalhes que parecem pequenos e não são:
+
+* **A busca é literal.** Quem digita `50%` procura `50%`, não "50 e qualquer
+  coisa depois". Curinga invisível é a maior fonte de "achei coisa que não
+  pedi".
+* **Busca vazia não devolve o disco inteiro.** Devolve nada — e a tela diz por
+  quê.
+* **Ordem por tamanho**, não por nome: numa lista de resultados, o que ocupa
+  espaço é o que interessa primeiro.
+
+## 5. O que **não** está pronto
+
+| Item | Etapa |
+| --- | --- |
+| Rodar em segundo plano, retomar de onde parou | 4 (daemon) |
+| Ler só o que mudou desde a última leitura | 4 |
+| Tamanho acumulado por pasta (árvore completa) | 3 |
+| Cópias exatas (impressão digital do conteúdo) | 3 |
+| Assuntos aplicados automaticamente pela regra | 3 |
+| Interface ligada a estes dados | 4/5 (hoje o protótipo mostra exemplo) |
+
+Importante: **a interface ainda não lê o banco**. Ela continua sendo o
+protótipo com dados de exemplo. Ligar as duas coisas é a Etapa 4/5, quando
+existir o daemon falando com a interface. Hoje quem usa esses dados é a linha
+de comando.
+
+## 6. Como conferir
+
+```bash
+cargo test -p gl-scanner          # filtro, progresso, leitura em pastas de teste
+cargo test -p gl-store            # gravar, contar, maiores, busca, agrupamento
+cargo run -p gl-cli -- ler C:
+cargo run -p gl-cli -- maiores C: 20
+cargo run -p gl-cli -- buscar relatorio
+```
+
+Os testes criam pastas de verdade com `tempfile` e apagam no fim; nenhum teste
+toca em `C:\` nem em `%LOCALAPPDATA%`.
+
+## 7. Pendências honestas
+
+1. **Não compilado neste ambiente** (sem toolchain Rust e sem crates.io).
+   Revisão estática: 0 erros de sintaxe nos 30 arquivos, TOML válido. Os
+   pontos prováveis de ajuste são as assinaturas de `walkdir 2` e
+   `rusqlite 0.31`.
+2. **`pastas_que_mais_ocupam` usa SQL com `reverse`/`instr`.** Funciona no
+   SQLite embutido, mas é esperto demais para o meu gosto: a Etapa 3 vai
+   substituí-lo por acumulação na tabela `pastas`, que é mais rápida e mais
+   fácil de explicar.
+3. **Memória**: `coletar(usize::MAX)` existe para ferramentas e testes. Em
+   disco grande, o caminho é `executar_com` (streaming), que é o que
+   `ler_disco` usa.

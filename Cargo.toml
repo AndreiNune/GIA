@@ -4,6 +4,7 @@ members = [
     "crates/gl-core",
     "crates/gl-platform",
     "crates/gl-store",
+    "crates/gl-scanner",
     "crates/gl-cli",
     "crates/gl-theme",
     "crates/gl-gui",
@@ -21,6 +22,7 @@ authors = ["Andrei Nunes"]
 gl-core = { path = "crates/gl-core" }
 gl-platform = { path = "crates/gl-platform" }
 gl-store = { path = "crates/gl-store" }
+gl-scanner = { path = "crates/gl-scanner" }
 gl-theme = { path = "crates/gl-theme" }
 
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +33,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 windows-sys = "0.52"
+walkdir = "2"
 egui = "0.30"
 eframe = { version = "0.30", default-features = false, features = ["default_fonts"] }
 

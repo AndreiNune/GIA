@@ -16,3 +16,4 @@ path = "src/main.rs"
 gl-core.workspace = true
 gl-platform.workspace = true
 gl-store.workspace = true
+gl-scanner.workspace = true

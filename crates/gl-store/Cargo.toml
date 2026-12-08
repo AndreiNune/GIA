@@ -10,9 +10,9 @@ authors.workspace = true
 
 [dependencies]
 gl-core.workspace = true
+# Reconhecer pasta protegida ao gravar um arquivo lido.
+gl-platform.workspace = true
 rusqlite.workspace = true
 
 [dev-dependencies]
-# O exemplo da documentação e os testes usam discos simulados.
-gl-platform.workspace = true
 tempfile = "3"

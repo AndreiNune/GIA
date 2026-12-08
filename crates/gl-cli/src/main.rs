@@ -8,13 +8,16 @@
 //! 3. **desenvolvimento**: exercitar banco e discos sem abrir a interface.
 //!
 //! ```text
-//! guilume volumes          # lista os discos
-//! guilume diagnosticar     # onde ficam os dados, versão do banco, espaço
-//! guilume assuntos         # lista os assuntos criados
+//! guilume volumes            # lista os discos
+//! guilume ler C:             # lê o disco e guarda no banco
+//! guilume maiores C:         # os 20 maiores arquivos
+//! guilume buscar nota        # procura pelo nome
+//! guilume diagnosticar       # onde ficam os dados, estado do banco
+//! guilume assuntos           # lista os assuntos criados
 //! ```
 //!
 //! Toda saída é em português e pensada para ser lida por uma pessoa — não é
-//! um formato de máquina. Quem precisar de máquina usa a API do daemon (Etapa 2).
+//! um formato de máquina. Quem precisar de máquina usa a API do daemon (Etapa 4).
 
 #![forbid(unsafe_code)]
 
@@ -27,6 +30,14 @@ fn main() -> ExitCode {
 
     let resultado = match comando {
         "volumes" | "discos" => volumes(),
+        "ler" | "scan" => ler(args.get(1).map(String::as_str).unwrap_or("")),
+        "maiores" | "grandes" => maiores(
+            args.get(1).map(String::as_str).unwrap_or("C:"),
+            args.get(2).and_then(|v| v.parse::<usize>().ok()).unwrap_or(20),
+        ),
+        "buscar" | "procurar" => buscar(
+            &args.get(1..).map(|a| a.join(" ")).unwrap_or_default(),
+        ),
         "diagnosticar" | "doctor" => diagnosticar(),
         "assuntos" => assuntos(),
         "ajuda" | "-h" | "--help" | "help" => {
@@ -56,10 +67,13 @@ fn ajuda() {
          Uso: guilume <comando>\n\
          \n\
          Comandos:\n\
-         \x20 volumes        lista os discos e pendrives conectados\n\
-         \x20 assuntos       lista os assuntos criados\n\
-         \x20 diagnosticar   mostra onde ficam os dados e o estado do banco\n\
-         \x20 ajuda          mostra esta mensagem\n\
+         \x20 volumes              lista os discos e pendrives conectados\n\
+         \x20 ler C:               lê o disco e guarda o inventário\n\
+         \x20 maiores C: [n]       os n maiores arquivos do disco (20 por padrão)\n\
+         \x20 buscar <texto>       procura arquivos pelo nome\n\
+         \x20 assuntos             lista os assuntos criados\n\
+         \x20 diagnosticar         onde ficam os dados e o estado do banco\n\
+         \x20 ajuda                mostra esta mensagem\n\
          \n\
          A interface gráfica abre pelo atalho do Guilume no menu Iniciar."
     );
@@ -166,6 +180,105 @@ fn assuntos() -> Result<()> {
             total,
             if a.padrao { " · principal" } else { "" }
         );
+    }
+    Ok(())
+}
+
+fn ler(letra: &str) -> Result<()> {
+    if letra.is_empty() {
+        println!("Diga qual disco ler. Exemplo: guilume ler C:");
+        return Ok(());
+    }
+
+    let mut db = abrir_banco()?;
+    let inicio = std::time::Instant::now();
+    let mut ultimo_aviso = std::time::Instant::now();
+
+    let resultado = gl_scanner::ler_disco(&mut db, letra, gl_scanner::Filtro::default(), |p| {
+        // Não enche a tela: uma linha a cada segundo.
+        if ultimo_aviso.elapsed() >= std::time::Duration::from_secs(1) {
+            ultimo_aviso = std::time::Instant::now();
+            print!("\r  {:<100}", p.resumo());
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }
+    })?;
+
+    println!("\r{:<110}", "");
+    println!(
+        "Disco {} lido em {} segundos.",
+        resultado.letra,
+        inicio.elapsed().as_secs().max(1)
+    );
+    println!(
+        "  {} arquivos · {} · {} pastas",
+        resultado.gravados,
+        format_size(resultado.resultado.bytes),
+        resultado.resultado.pastas,
+    );
+
+    for (motivo, quantidade) in &resultado.resultado.puladas {
+        println!(
+            "  {quantidade} pasta(s) não entraram ({})",
+            motivo.descricao()
+        );
+    }
+
+    println!("\nJá dá para consultar: guilume maiores {} · guilume buscar <texto>", resultado.letra);
+    Ok(())
+}
+
+fn maiores(letra: &str, quantos: usize) -> Result<()> {
+    let db = abrir_banco()?;
+    let letra = gl_scanner::normalizar_letra(letra)?;
+    let Some(disco) = db.volume_por_letra(&letra)? else {
+        println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
+        return Ok(());
+    };
+
+    let lista = db.maiores(disco.id.0, None, 0, quantos)?;
+    if lista.is_empty() {
+        println!(
+            "Nenhum arquivo guardado para {letra}. Rode: guilume ler {letra}"
+        );
+        return Ok(());
+    }
+
+    println!("Maiores arquivos de {letra}\n");
+    for (i, a) in lista.iter().enumerate() {
+        println!(
+            "  {:>2}. {:>9}  {}",
+            i + 1,
+            format_size(a.tamanho),
+            a.nome
+        );
+        println!("      {}", a.caminho.display());
+    }
+    Ok(())
+}
+
+fn buscar(termo: &str) -> Result<()> {
+    if termo.trim().is_empty() {
+        println!("O que você procura? Exemplo: guilume buscar nota fiscal");
+        return Ok(());
+    }
+
+    let db = abrir_banco()?;
+    let achados = db.buscar(termo, None, 50)?;
+
+    if achados.is_empty() {
+        println!("Nada encontrado com \"{termo}\".");
+        println!("Se o disco ainda não foi lido: guilume ler C:");
+        return Ok(());
+    }
+
+    println!("{} arquivo(s) com \"{termo}\"\n", achados.len());
+    for a in &achados {
+        println!("  {:>9}  {}", format_size(a.tamanho), a.nome);
+        println!("            {}", a.caminho.display());
+    }
+    if achados.len() == 50 {
+        println!("\n(mostrando os 50 maiores encontrados)");
     }
     Ok(())
 }

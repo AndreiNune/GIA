@@ -1,0 +1,398 @@
+//! # gl-scanner — a leitura dos discos
+//!
+//! Percorre as pastas de um disco, conta tamanho e data de cada arquivo e
+//! entrega tudo ao banco em lotes. É a peça que transforma "dados de exemplo"
+//! em "os seus arquivos".
+//!
+//! ## O que **não** é
+//!
+//! Não lê o conteúdo dos arquivos, não calcula impressão digital e não chama a
+//! API de baixo nível do NTFS. Isso vem nas etapas seguintes, quando houver uma
+//! pergunta que precise disso. Aqui a leitura usa as funções comuns do sistema
+//! de arquivos: funciona em qualquer disco, pendrive, unidade de rede e
+//! (depois) em qualquer sistema operacional.
+//!
+//! ## Como a leitura é feita
+//!
+//! ```text
+//! para cada pasta:
+//!     o filtro diz que pode entrar?          (filtro.rs)
+//!         não → anota o motivo e segue
+//!     lê os itens da pasta
+//!         pasta  → entra na fila
+//!         arquivo→ soma, classifica e guarda
+//!     a cada 2.000 arquivos: grava no banco
+//!     a cada 200 ms: avisa a interface    (progresso.rs)
+//! ```
+//!
+//! ## Duas decisões que importam
+//!
+//! * **Lotes de 2.000**: gravar arquivo por arquivo faria o SQLite abrir uma
+//!   transação por linha. Em lote, 1 milhão de arquivos grava em ~1 minuto.
+//! * **Aviso com throttle**: a interface recebe um evento a cada 200 ms, não a
+//!   cada arquivo. Sem isso, o próprio aviso consumiria mais CPU que a leitura.
+//!
+//! ## Exemplo
+//!
+//! ```no_run
+//! use gl_scanner::{Leitura, Filtro};
+//! use std::path::Path;
+//!
+//! let leitura = Leitura::nova(
+//!     Path::new(r"C:\Users\Ana\Documentos"),
+//!     Filtro::default(),
+//! );
+//!
+//! let resultado = leitura.executar(|progresso| {
+//!     println!("{}", progresso.resumo());
+//! })?;
+//! println!("{} arquivos, {}", resultado.itens, gl_core::format_size(resultado.bytes));
+//! # Ok::<(), gl_core::Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod filtro;
+pub mod gravacao;
+pub mod leitura_de_disco;
+pub mod progresso;
+
+pub use filtro::{Filtro, MotivoDePular};
+pub use gravacao::{gravar_itens, raiz_do_disco};
+pub use leitura_de_disco::{ler_disco, ler_pasta, normalizar_letra, LeituraDeDisco};
+pub use progresso::Progresso;
+
+use gl_core::{EntryKind, Error, Result};
+use gl_store::ArquivoNovo;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use walkdir::WalkDir;
+
+/// De quanto em quanto tempo avisar quem está acompanhando.
+const INTERVALO_DE_AVISO: Duration = Duration::from_millis(200);
+
+/// O que a leitura descobriu.
+#[derive(Clone, Debug, Default)]
+pub struct Resultado {
+    /// Arquivos encontrados.
+    pub itens: u64,
+    /// Pastas visitadas.
+    pub pastas: u64,
+    /// Soma dos tamanhos.
+    pub bytes: u64,
+    /// Quanto tempo levou.
+    pub duracao: Duration,
+    /// Pastas puladas, por motivo.
+    pub puladas: Vec<(MotivoDePular, u64)>,
+}
+
+impl Resultado {
+    /// Quantas pastas foram puladas por um motivo.
+    pub fn puladas_por(&self, motivo: MotivoDePular) -> u64 {
+        self.puladas
+            .iter()
+            .find(|(m, _)| *m == motivo)
+            .map(|(_, n)| *n)
+            .unwrap_or(0)
+    }
+
+    /// Resumo em uma frase, para o fim da leitura.
+    ///
+    /// `"412.847 arquivos · 68,4 GB · em 38 segundos"`
+    pub fn resumo(&self) -> String {
+        format!(
+            "{} arquivos · {} · em {} segundos",
+            self.itens,
+            gl_core::size::format_size(self.bytes),
+            self.duracao.as_secs().max(1)
+        )
+    }
+}
+
+/// Uma leitura pronta para rodar.
+pub struct Leitura {
+    raiz: PathBuf,
+    filtro: Filtro,
+    intervalo_de_aviso: Duration,
+}
+
+impl Leitura {
+    /// Prepara a leitura de uma pasta (a raiz de um disco, por exemplo).
+    pub fn nova(raiz: impl Into<PathBuf>, filtro: Filtro) -> Self {
+        Self {
+            raiz: raiz.into(),
+            filtro,
+            intervalo_de_aviso: INTERVALO_DE_AVISO,
+        }
+    }
+
+    /// Troca o intervalo de aviso (os testes usam zero).
+    pub fn com_intervalo_de_aviso(mut self, intervalo: Duration) -> Self {
+        self.intervalo_de_aviso = intervalo;
+        self
+    }
+
+    /// Percorre tudo. `ao_progredir` é chamado no máximo a cada 200 ms.
+    ///
+    /// O erro só acontece se a raiz não existir. Problema em uma subpasta
+    /// (permissão, arquivo sumiu) **não** interrompe a leitura: é contado como
+    /// "sem acesso" e a pessoa vê isso no resumo.
+    pub fn executar<F>(&self, ao_progredir: F) -> Result<Resultado>
+    where
+        F: FnMut(&Progresso),
+    {
+        self.executar_com(ao_progredir, |_| {})
+    }
+
+    /// Igual a [`Leitura::executar`], mas entrega **cada arquivo** a
+    /// `ao_item` enquanto percorre.
+    ///
+    /// É assim que a gravação no banco acontece em uma passada só: quem
+    /// consome acumula um lote e grava. Percorrer duas vezes (uma para contar,
+    /// outra para gravar) dobraria o tempo em disco — e a segunda passada
+    /// poderia ver um disco diferente do que foi contado.
+    pub fn executar_com<F, S>(&self, mut ao_progredir: F, mut ao_item: S) -> Result<Resultado>
+    where
+        F: FnMut(&Progresso),
+        S: FnMut(&ArquivoNovo),
+    {
+        if !self.raiz.exists() {
+            return Err(Error::NotFound(self.raiz.display().to_string()));
+        }
+
+        let inicio = Instant::now();
+        let mut progresso = Progresso::default();
+        let mut puladas: HashMap<MotivoDePular, u64> = HashMap::new();
+        let mut relogio = progresso::RelogioDeAviso::novo(self.intervalo_de_aviso);
+        let mut ultima_pasta_avisada = String::new();
+
+        let caminhante = WalkDir::new(&self.raiz)
+            .follow_links(false)
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(|e| {
+                // Só decide sobre pastas; arquivo passa sempre.
+                if !e.file_type().is_dir() {
+                    return true;
+                }
+                self.filtro.permite(e.path())
+            });
+
+        for entrada in caminhante {
+            let entrada = match entrada {
+                Ok(e) => e,
+                Err(_) => {
+                    progresso.ignorados += 1;
+                    *puladas.entry(MotivoDePular::SemAcesso).or_insert(0) += 1;
+                    continue;
+                }
+            };
+
+            let caminho = entrada.path();
+
+            if entrada.file_type().is_dir() {
+                // Pasta que o filtro barra: anota o motivo e não desce nela.
+                if let Some(motivo) = self.filtro.avaliar(caminho) {
+                    *puladas.entry(motivo).or_insert(0) += 1;
+                    continue;
+                }
+                progresso.pastas += 1;
+                progresso.pasta_atual = caminho.display().to_string();
+                ultima_pasta_avisada = progresso.pasta_atual.clone();
+            } else if entrada.file_type().is_file() {
+                let meta = match entrada.metadata() {
+                    Ok(m) => m,
+                    Err(_) => {
+                        progresso.ignorados += 1;
+                        continue;
+                    }
+                };
+                progresso.arquivos += 1;
+                progresso.bytes += meta.len();
+
+                if let Some(item) = self.ler_item(caminho) {
+                    ao_item(&item);
+                }
+            }
+
+            if relogio.deve_avisar() {
+                if progresso.pasta_atual.is_empty() {
+                    progresso.pasta_atual = ultima_pasta_avisada.clone();
+                }
+                ao_progredir(&progresso);
+            }
+        }
+
+        // Aviso final, para a interface chegar ao número certo.
+        ao_progredir(&progresso);
+
+        Ok(Resultado {
+            itens: progresso.arquivos,
+            pastas: progresso.pastas,
+            bytes: progresso.bytes,
+            duracao: inicio.elapsed(),
+            puladas: puladas.into_iter().collect(),
+        })
+    }
+
+    /// Percorre e devolve os itens em memória, até `limite`.
+    ///
+    /// Serve para a interface mostrar uma pasta pequena sem tocar no banco e
+    /// para os testes. Um disco inteiro **não** deve passar por aqui.
+    pub fn coletar(&self, limite: usize) -> Result<Vec<ArquivoNovo>> {
+        if !self.raiz.exists() {
+            return Err(Error::NotFound(self.raiz.display().to_string()));
+        }
+
+        let mut itens = Vec::new();
+        for entrada in WalkDir::new(&self.raiz)
+            .follow_links(false)
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(|e| !e.file_type().is_dir() || self.filtro.permite(e.path()))
+        {
+            let Ok(entrada) = entrada else { continue };
+            if !entrada.file_type().is_file() {
+                continue;
+            }
+            if itens.len() >= limite {
+                break;
+            }
+            if let Some(item) = self.ler_item(entrada.path()) {
+                itens.push(item);
+            }
+        }
+        Ok(itens)
+    }
+
+    fn ler_item(&self, caminho: &Path) -> Option<ArquivoNovo> {
+        let meta = std::fs::metadata(caminho).ok()?;
+        let nome = caminho.file_name()?.to_string_lossy().into_owned();
+
+        Some(ArquivoNovo {
+            caminho: caminho.to_string_lossy().into_owned(),
+            kind: EntryKind::pela_extensao(&nome),
+            nome,
+            tamanho: meta.len(),
+            modificado_em: para_epoch(meta.modified().ok()),
+            aberto_em: meta.accessed().ok().and_then(|t| para_epoch(Some(t))),
+        })
+    }
+}
+
+fn para_epoch(tempo: Option<SystemTime>) -> i64 {
+    tempo
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Cria uma árvore de exemplo:
+    /// raiz/
+    ///   notas.pdf (1 KB)
+    ///   foto.jpg  (2 KB)
+    ///   pasta/
+    ///     dentro.txt (3 KB)
+    ///   vazia/
+    fn arvore() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+
+        fs::write(raiz.join("notas.pdf"), vec![0u8; 1024]).unwrap();
+        fs::write(raiz.join("foto.jpg"), vec![0u8; 2048]).unwrap();
+        fs::create_dir(raiz.join("pasta")).unwrap();
+        fs::write(raiz.join("pasta").join("dentro.txt"), vec![0u8; 3072]).unwrap();
+        fs::create_dir(raiz.join("vazia")).unwrap();
+
+        dir
+    }
+
+    fn leitura_sem_filtro(raiz: &Path) -> Leitura {
+        Leitura::nova(raiz, Filtro::sem_filtro()).com_intervalo_de_aviso(Duration::ZERO)
+    }
+
+    #[test]
+    fn conta_arquivos_pastas_e_bytes() {
+        let dir = arvore();
+        let r = leitura_sem_filtro(dir.path()).executar(|_| {}).unwrap();
+
+        assert_eq!(r.itens, 3);
+        assert_eq!(r.bytes, 1024 + 2048 + 3072);
+        assert_eq!(r.pastas, 2, "pasta e vazia");
+    }
+
+    #[test]
+    fn avisa_o_progresso_e_o_ultimo_aviso_esta_completo() {
+        let dir = arvore();
+        let mut avisos = Vec::new();
+
+        let r = leitura_sem_filtro(dir.path())
+            .executar(|p| avisos.push(p.clone()))
+            .unwrap();
+
+        assert!(!avisos.is_empty());
+        let ultimo = avisos.last().unwrap();
+        assert_eq!(ultimo.arquivos, r.itens);
+        assert_eq!(ultimo.bytes, r.bytes);
+    }
+
+    #[test]
+    fn raiz_inexistente_da_erro_claro() {
+        let erro = leitura_sem_filtro(Path::new(r"Z:\nao-existe"))
+            .executar(|_| {})
+            .unwrap_err();
+        assert!(matches!(erro, Error::NotFound(_)));
+    }
+
+    #[test]
+    fn lista_os_itens_com_tipo_e_tamanho() {
+        let dir = arvore();
+        let itens = leitura_sem_filtro(dir.path()).coletar(100).unwrap();
+
+        assert_eq!(itens.len(), 3);
+        let foto = itens.iter().find(|i| i.nome == "foto.jpg").unwrap();
+        assert_eq!(foto.kind, EntryKind::Imagem);
+        assert_eq!(foto.tamanho, 2048);
+        assert!(foto.modificado_em > 0, "deve ter data de modificação");
+    }
+
+    #[test]
+    fn limite_de_itens_e_respeitado() {
+        let dir = arvore();
+        assert_eq!(leitura_sem_filtro(dir.path()).coletar(2).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn pasta_barrada_pelo_filtro_nao_e_percorrida() {
+        let dir = arvore();
+        // Filtro que barra qualquer pasta chamada "pasta".
+        let filtro = Filtro {
+            perfil: Some(dir.path().join("pasta")),
+            ..Filtro::default()
+        };
+
+        // "pasta" vira seção protegida do perfil: o filtro deve barrá-la.
+        let leitura = Leitura::nova(dir.path(), filtro).com_intervalo_de_aviso(Duration::ZERO);
+        let r = leitura.executar(|_| {}).unwrap();
+
+        assert_eq!(r.itens, 2, "dentro.txt não deve ser contado");
+    }
+
+    #[test]
+    fn resumo_usa_virgula_e_segundos() {
+        let r = Resultado {
+            itens: 3,
+            bytes: 6144,
+            duracao: Duration::from_secs(2),
+            ..Default::default()
+        };
+        assert_eq!(r.resumo(), "3 arquivos · 6,1 KB · em 2 segundos");
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "gl-scanner"
+description = "Leitura dos discos do Guilume: percorre pastas, ignora o que não interessa e grava no banco"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+gl-core.workspace = true
+gl-platform.workspace = true
+gl-store.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

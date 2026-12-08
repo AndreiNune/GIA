@@ -329,16 +329,9 @@ mod tests {
     #[test]
     fn cores_dos_assuntos_aceitam_tons_claros() {
         let t = tokens_from_accent(false, Accent::from_hex(0x14_79_C9), Look::default());
-        let (_, texto) = category_pair(&t, Color32::from_hex_for_tests(0xF7_F9_7E));
+        // Amarelo bem claro: se o par de cores não ajustasse o texto, sumiria.
+        let amarelo_claro = Accent::from_hex(0xF7_F9_7E).color();
+        let (_, texto) = category_pair(&t, amarelo_claro);
         assert!(contrast(texto, t.surface) >= 4.5);
-    }
-
-    trait HexForTests {
-        fn from_hex_for_tests(hex: u32) -> Color32;
-    }
-    impl HexForTests for Color32 {
-        fn from_hex_for_tests(hex: u32) -> Color32 {
-            Accent::from_hex(hex).color()
-        }
     }
 }

@@ -8,6 +8,7 @@
 use crate::Db;
 use gl_core::{EntryKind, FileRecord, Result};
 use rusqlite::{params, Row};
+use std::path::Path;
 
 /// Um arquivo qualquer, sem precisar do tipo `ItemLido` do scanner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +44,7 @@ impl Db {
     /// A chave é `(volume, caminho)`: regravar a mesma leitura atualiza em vez
     /// de duplicar. Quem sumiu do disco **não** é apagado — fica com
     /// `lido_em` antigo, e a Etapa 3 decide o que fazer com isso.
-    pub fn gravar_itens(&mut self, volume_id: i64, itens: &[gl_scanner::ItemLido]) -> Result<()> {
+    pub fn gravar_itens(&mut self, volume_id: i64, itens: &[ArquivoNovo]) -> Result<()> {
         if itens.is_empty() {
             return Ok(());
         }
@@ -67,8 +68,9 @@ impl Db {
                 .map_err(erro)?;
 
             for item in itens {
+                // `caminho` aqui é texto (não PathBuf): é o que o banco guarda.
                 let protegido =
-                    !gl_platform::protected::verificar(&item.caminho, None).e_livre();
+                    !gl_platform::protected::verificar(Path::new(&item.caminho), None).e_livre();
 
                 stmt.execute(params![
                     volume_id,
@@ -133,23 +135,30 @@ impl Db {
         }
         sql.push_str(" ORDER BY tamanho DESC LIMIT ?4");
 
-        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
-
         let limite = limite.min(10_000) as i64;
         let padrao = pasta.map(|p| format!("{}%", p.trim_end_matches('\\')));
 
-        let linhas = match (&padrao, pasta.is_some()) {
-            (Some(p), true) => stmt
-                .query_map(params![volume_id, acima_de as i64, p, limite], linha_para_arquivo)
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>(),
-            _ => stmt
-                .query_map(params![volume_id, acima_de as i64, "", limite], linha_para_arquivo)
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>(),
-        };
+        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
 
-        linhas.map_err(erro)
+        let resultado = match padrao {
+            Some(p) => stmt
+                .query_map(
+                    params![volume_id, acima_de as i64, p, limite],
+                    linha_para_arquivo,
+                )
+                .map_err(erro)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(erro),
+            None => stmt
+                .query_map(
+                    params![volume_id, acima_de as i64, "", limite],
+                    linha_para_arquivo,
+                )
+                .map_err(erro)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(erro),
+        };
+        resultado
     }
 
     /// Pastas que mais ocupam espaço.
@@ -178,7 +187,7 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map(params![volume_id, limite.min(1_000) as i64], |r| {
+        let resultado = stmt.query_map(params![volume_id, limite.min(1_000) as i64], |r| {
             Ok(PastaGrande {
                 caminho: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 bytes: r.get::<_, i64>(1)? as u64,
@@ -187,7 +196,8 @@ impl Db {
         })
         .map_err(erro)?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(erro)
+        .map_err(erro);
+        resultado
     }
 
     /// Busca por parte do nome.
@@ -204,14 +214,13 @@ impl Db {
         let padrao = format!("%{}%", escapar_like(&termo.to_lowercase()));
         let limite = limite.min(5_000) as i64;
 
-        let (sql, usa_tipo) = match tipo {
+        let sql = match tipo {
             Some(_) => (
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
                         tamanho, modificado_em, aberto_em, protegido, em_uso
                  FROM arquivos
                  WHERE lower(nome) LIKE ?1 ESCAPE '\\' AND tipo = ?2
                  ORDER BY tamanho DESC LIMIT ?3",
-                true,
             ),
             None => (
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
@@ -219,26 +228,29 @@ impl Db {
                  FROM arquivos
                  WHERE lower(nome) LIKE ?1 ESCAPE '\\'
                  ORDER BY tamanho DESC LIMIT ?2",
-                false,
             ),
         };
 
         let mut stmt = self.conn().prepare(sql).map_err(erro)?;
 
-        let linhas = if usa_tipo {
-            stmt.query_map(
-                params![padrao, tipo_para_texto(tipo.unwrap_or(EntryKind::Outro)), limite],
-                linha_para_arquivo,
-            )
-            .map_err(erro)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-        } else {
-            stmt.query_map(params![padrao, limite], linha_para_arquivo)
+        // O `match` inteiro fica numa variável: assim o `stmt` morre depois do
+        // último uso da linha (o compilador aponta esse padrão no E0597).
+        let resultado = match tipo {
+            Some(t) => stmt
+                .query_map(
+                    params![padrao, tipo_para_texto(t), limite],
+                    linha_para_arquivo,
+                )
                 .map_err(erro)?
                 .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(erro),
+            None => stmt
+                .query_map(params![padrao, limite], linha_para_arquivo)
+                .map_err(erro)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(erro),
         };
-
-        linhas.map_err(erro)
+        resultado
     }
 
     /// Um arquivo pelo id.

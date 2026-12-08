@@ -121,3 +121,18 @@ toca em `C:\` nem em `%LOCALAPPDATA%`.
 3. **Memória**: `coletar(usize::MAX)` existe para ferramentas e testes. Em
    disco grande, o caminho é `executar_com` (streaming), que é o que
    `ler_disco` usa.
+
+## 8. Primeira compilação (no Windows do autor)
+
+O código foi compilado pela primeira vez em 2025-12, e o compilador apontou
+exatamente o que só ele podia apontar:
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `E0432` — `no Cor in the root` | `Cor` existia em `gl-core::category` mas não era reexportado | `pub use category::{Category, Cor};` |
+| `E0597` × 4 — `stmt does not live long enough` | `query_map(...)` era a última expressão do bloco, com o `MappedRows` ainda vivo quando o `Statement` morria | guardar o resultado numa variável antes de sair do bloco |
+| aviso `unsafe_code` × 4 | o lint do crate pegava a casca do Windows, que é o único `unsafe` legítimo | `#[allow(unsafe_code)]` no `mod win` |
+| `gravar_itens` recebia `gl_scanner::ItemLido` | criava ciclo `gl-store` → `gl-scanner` | o banco passa a receber o próprio `ArquivoNovo` |
+
+O padrão do `E0597` foi corrigido em **todos** os lugares, não só nos que o
+compilador mostrou: `assuntos.rs`, `volumes.rs` e `arquivos.rs`.

@@ -156,7 +156,7 @@ impl Leitura {
     pub fn executar_com<F, S>(&self, mut ao_progredir: F, mut ao_item: S) -> Result<Resultado>
     where
         F: FnMut(&Progresso),
-        S: FnMut(&ArquivoNovo),
+        S: FnMut(ArquivoNovo),
     {
         if !self.raiz.exists() {
             return Err(Error::NotFound(self.raiz.display().to_string()));
@@ -213,7 +213,7 @@ impl Leitura {
                 progresso.bytes += meta.len();
 
                 if let Some(item) = self.ler_item(caminho) {
-                    ao_item(&item);
+                    ao_item(item);
                 }
             }
 

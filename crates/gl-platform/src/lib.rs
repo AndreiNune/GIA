@@ -27,4 +27,5 @@ pub mod volumes;
 pub use volumes::{listar, listar_simulado};
 
 #[cfg(windows)]
+#[allow(unsafe_code)] // a casca do Windows é o único lugar com `unsafe`
 mod win;

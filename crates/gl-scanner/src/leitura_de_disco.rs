@@ -33,12 +33,15 @@ pub struct LeituraDeDisco {
 /// Lê um disco e grava tudo no banco.
 ///
 /// `letra` aceita `"C:"`, `"C:\"` e `"c"`.
-pub fn ler_disco(
+pub fn ler_disco<F>(
     db: &mut Db,
     letra: &str,
     filtro: Filtro,
-    mut ao_progredir: impl FnMut(&Progresso),
-) -> Result<LeituraDeDisco> {
+    mut ao_progredir: F,
+) -> Result<LeituraDeDisco>
+where
+    F: FnMut(&Progresso),
+{
     let letra = normalizar_letra(letra)?;
     let raiz = crate::gravacao::raiz_do_disco(&letra);
 
@@ -62,7 +65,7 @@ pub fn ler_disco(
             if erro_de_gravacao.is_some() {
                 return;
             }
-            lote.push(item.clone());
+            lote.push(item);
             if lote.len() >= TAMANHO_DO_LOTE {
                 match db.gravar_itens(volume_id, &lote) {
                     Ok(()) => {

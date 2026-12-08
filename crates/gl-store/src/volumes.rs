@@ -57,10 +57,11 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map([], linha_para_volume)
+        let resultado = stmt.query_map([], linha_para_volume)
             .map_err(erro)?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro)
+            .map_err(erro);
+        resultado
     }
 
     /// Um disco pela letra (`"C:"`).

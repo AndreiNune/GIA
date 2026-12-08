@@ -91,10 +91,11 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map([], linha_para_assunto)
+        let resultado = stmt.query_map([], linha_para_assunto)
             .map_err(erro)?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro)
+            .map_err(erro);
+        resultado
     }
 
     /// Muda nome, cor ou ícone. `padrao` nunca é apagado, só editado.
@@ -168,7 +169,7 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map([assunto], |r| {
+        let resultado = stmt.query_map([assunto], |r| {
             let tipo: String = r.get(2)?;
             Ok(Regra {
                 id: r.get(0)?,
@@ -183,7 +184,8 @@ impl Db {
         })
         .map_err(erro)?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(erro)
+        .map_err(erro);
+        resultado
     }
 
     /// Remove uma regra (os arquivos continuam ligados até a próxima leitura).
@@ -204,10 +206,11 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        let resultado = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(erro)?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro)
+            .map_err(erro);
+        resultado
     }
 }
 

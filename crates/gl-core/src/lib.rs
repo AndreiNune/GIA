@@ -39,7 +39,7 @@ pub mod size;
 pub mod volume;
 
 pub use action::{ActionKind, Confirmation};
-pub use category::Category;
+pub use category::{Category, Cor};
 pub use file::{EntryKind, FileRecord};
 pub use ids::{CategoryId, FileId, FolderId, VolumeId};
 pub use size::{format_size, parse_size};

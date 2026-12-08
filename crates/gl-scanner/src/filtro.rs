@@ -16,7 +16,7 @@
 use std::path::Path;
 
 /// Por que uma pasta não foi lida.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MotivoDePular {
     /// Pasta do sistema (`C:\Windows`, `Program Files`…).
     Sistema,
@@ -109,10 +109,12 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Perfil fixo, para o teste não depender da máquina que roda.
     fn filtro_com_perfil() -> Filtro {
         Filtro {
             perfil: Some(PathBuf::from(r"C:\Users\Ana")),
-            ..Filtro::default()
+            incluir_nuvem: false,
+            incluir_dados_de_programa: false,
         }
     }
 

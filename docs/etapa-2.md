@@ -165,3 +165,21 @@ Prevenção feita na mesma rodada, sem esperar o compilador:
   emprestado mutavelmente — a cor e o tema são copiados **antes** do closure;
 * `gl-gui/pages.rs`: `Pages<'a>` guardava `&'a Theme`, o que criava um segundo
   empréstimo no `update()`. Agora guarda `Tokens` (Clone) — snapshot das cores.
+
+### Quarta rodada: `gl-scanner` e um bug de lógica
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `E0599` × 2 — `entry` sem `MotivoDePular: Hash` | usei o motivo como chave de `HashMap` sem derivar `Hash` | contagem em `Cell`, não em `HashMap` (ver abaixo) |
+| `E0308` — `and_then` devolveu `i64` e não `Option` | `para_epoch` recebia `Option` e devolvia número | `epoch_opcional(SystemTime) -> Option<i64>`; `None` = "o sistema não guarda" |
+
+**O bug que apareceu no meio da correção:** o `filter_entry` é o que faz o
+walkdir **não descer** em `C:\Windows`. Se eu removesse para poder contar, os
+arquivos do sistema entrariam na soma — o oposto do que a regra pede. A solução
+foi manter a poda no `filter_entry` e contar dentro dele com `Cell` (o callback
+é `FnMut`, não pode ter a posse do contador).
+
+Efeito colateral bom: a contagem "128 pastas não entraram (pastas do sistema)"
+passou a funcionar de verdade. Antes ela teria saído sempre vazia — os testes
+antigos não pegariam isso, porque o filtro de teste não barrava nada. Dois
+testes novos cobrem o caso: **a pasta é podada** e **ela aparece no resumo**.

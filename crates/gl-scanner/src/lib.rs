@@ -65,13 +65,54 @@ pub use progresso::Progresso;
 
 use gl_core::{EntryKind, Error, Result};
 use gl_store::ArquivoNovo;
-use std::collections::HashMap;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
 /// De quanto em quanto tempo avisar quem está acompanhando.
 const INTERVALO_DE_AVISO: Duration = Duration::from_millis(200);
+
+/// Contagem das pastas que ficaram de fora, por motivo.
+///
+/// Usa `Cell` porque o `filter_entry` do `walkdir` recebe um `FnMut` que só
+/// pode emprestar (não pode ter a posse do contador). Duas coisas precisam
+/// acontecer na mesma decisão: **podar** a pasta (não descer nela) e **contar**
+/// que ela ficou de fora.
+#[derive(Default)]
+struct Contagem {
+    sistema: Cell<u64>,
+    dados_de_programa: Cell<u64>,
+    nuvem: Cell<u64>,
+    outro_volume: Cell<u64>,
+    sem_acesso: Cell<u64>,
+}
+
+impl Contagem {
+    fn mais(&self, motivo: MotivoDePular) {
+        let campo = match motivo {
+            MotivoDePular::Sistema => &self.sistema,
+            MotivoDePular::DadosDePrograma => &self.dados_de_programa,
+            MotivoDePular::Nuvem => &self.nuvem,
+            MotivoDePular::OutroVolume => &self.outro_volume,
+            MotivoDePular::SemAcesso => &self.sem_acesso,
+        };
+        campo.set(campo.get() + 1);
+    }
+
+    fn para_vetor(&self) -> Vec<(MotivoDePular, u64)> {
+        [
+            (MotivoDePular::Sistema, self.sistema.get()),
+            (MotivoDePular::DadosDePrograma, self.dados_de_programa.get()),
+            (MotivoDePular::Nuvem, self.nuvem.get()),
+            (MotivoDePular::OutroVolume, self.outro_volume.get()),
+            (MotivoDePular::SemAcesso, self.sem_acesso.get()),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect()
+    }
+}
 
 /// O que a leitura descobriu.
 #[derive(Clone, Debug, Default)]
@@ -164,20 +205,28 @@ impl Leitura {
 
         let inicio = Instant::now();
         let mut progresso = Progresso::default();
-        let mut puladas: HashMap<MotivoDePular, u64> = HashMap::new();
+        let puladas = Contagem::default();
         let mut relogio = progresso::RelogioDeAviso::novo(self.intervalo_de_aviso);
         let mut ultima_pasta_avisada = String::new();
 
+        // `filter_entry` é obrigatório para o walkdir **não descer** nas pastas
+        // barradas (sem ele, os arquivos de C:\Windows seriam somados). Como
+        // ele recebe `FnMut` e precisa podar, a contagem vive em `Cell`.
         let caminhante = WalkDir::new(&self.raiz)
             .follow_links(false)
             .min_depth(1)
             .into_iter()
             .filter_entry(|e| {
-                // Só decide sobre pastas; arquivo passa sempre.
                 if !e.file_type().is_dir() {
-                    return true;
+                    return true; // arquivo nunca é barrado aqui
                 }
-                self.filtro.permite(e.path())
+                match self.filtro.avaliar(e.path()) {
+                    None => true,
+                    Some(motivo) => {
+                        puladas.mais(motivo);
+                        false
+                    }
+                }
             });
 
         for entrada in caminhante {
@@ -185,7 +234,7 @@ impl Leitura {
                 Ok(e) => e,
                 Err(_) => {
                     progresso.ignorados += 1;
-                    *puladas.entry(MotivoDePular::SemAcesso).or_insert(0) += 1;
+                    puladas.mais(MotivoDePular::SemAcesso);
                     continue;
                 }
             };
@@ -193,11 +242,7 @@ impl Leitura {
             let caminho = entrada.path();
 
             if entrada.file_type().is_dir() {
-                // Pasta que o filtro barra: anota o motivo e não desce nela.
-                if let Some(motivo) = self.filtro.avaliar(caminho) {
-                    *puladas.entry(motivo).or_insert(0) += 1;
-                    continue;
-                }
+                // Pasta barrada já foi podada e contada no `filter_entry`.
                 progresso.pastas += 1;
                 progresso.pasta_atual = caminho.display().to_string();
                 ultima_pasta_avisada = progresso.pasta_atual.clone();
@@ -233,7 +278,7 @@ impl Leitura {
             pastas: progresso.pastas,
             bytes: progresso.bytes,
             duracao: inicio.elapsed(),
-            puladas: puladas.into_iter().collect(),
+            puladas: puladas.para_vetor(),
         })
     }
 
@@ -277,16 +322,24 @@ impl Leitura {
             nome,
             tamanho: meta.len(),
             modificado_em: para_epoch(meta.modified().ok()),
-            aberto_em: meta.accessed().ok().and_then(|t| para_epoch(Some(t))),
+            aberto_em: meta.accessed().ok().and_then(epoch_opcional),
         })
     }
 }
 
+/// Data como número, usando `0` quando o sistema não informa — só para campos
+/// obrigatórios (modificação).
 fn para_epoch(tempo: Option<SystemTime>) -> i64 {
+    epoch_opcional(tempo.unwrap_or(UNIX_EPOCH)).unwrap_or(0)
+}
+
+/// Data como `Option`: `None` significa **"o sistema não guarda isso"**, que é
+/// diferente de "aberto em 1970". O FAT32, por exemplo, não guarda acesso.
+fn epoch_opcional(tempo: SystemTime) -> Option<i64> {
     tempo
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .duration_since(UNIX_EPOCH)
+        .ok()
         .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -370,19 +423,46 @@ mod tests {
     }
 
     #[test]
-    fn pasta_barrada_pelo_filtro_nao_e_percorrida() {
+    fn pasta_barrada_pelo_filtro_nao_e_percorrida_nem_contada_como_lida() {
         let dir = arvore();
-        // Filtro que barra qualquer pasta chamada "pasta".
+
+        // O perfil é a subpasta "pasta": ela passa a ser "pasta de dados de
+        // programa", que o filtro barra por padrão.
         let filtro = Filtro {
             perfil: Some(dir.path().join("pasta")),
-            ..Filtro::default()
+            incluir_dados_de_programa: false,
+            incluir_nuvem: false,
         };
 
-        // "pasta" vira seção protegida do perfil: o filtro deve barrá-la.
         let leitura = Leitura::nova(dir.path(), filtro).com_intervalo_de_aviso(Duration::ZERO);
         let r = leitura.executar(|_| {}).unwrap();
 
         assert_eq!(r.itens, 2, "dentro.txt não deve ser contado");
+        assert_eq!(
+            r.puladas_por(MotivoDePular::DadosDePrograma),
+            1,
+            "a pasta barrada precisa aparecer no resumo"
+        );
+    }
+
+    #[test]
+    fn pasta_barrada_nao_e_descida_mas_aparece_no_resumo() {
+        let dir = arvore();
+        // "pasta" contém dentro.txt; ao barrá-la, o arquivo de dentro não pode
+        // ser lido (é isso que evita somar C:\Windows inteiro).
+        let filtro = Filtro {
+            perfil: Some(dir.path().join("pasta")),
+            incluir_dados_de_programa: false,
+            incluir_nuvem: false,
+        };
+
+        let itens = Leitura::nova(dir.path(), filtro)
+            .com_intervalo_de_aviso(Duration::ZERO)
+            .coletar(100)
+            .unwrap();
+
+        assert_eq!(itens.len(), 2);
+        assert!(itens.iter().all(|i| i.nome != "dentro.txt"));
     }
 
     #[test]

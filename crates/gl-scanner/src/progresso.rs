@@ -149,4 +149,12 @@ mod tests {
         assert!(r.deve_avisar());
         assert!(!r.deve_avisar());
     }
+
+    #[test]
+    fn relogio_com_intervalo_zero_avisa_sempre() {
+        // É o que os testes usam para receber todos os avisos.
+        let mut r = RelogioDeAviso::novo(Duration::ZERO);
+        assert!(r.deve_avisar());
+        assert!(r.deve_avisar());
+    }
 }

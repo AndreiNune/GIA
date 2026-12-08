@@ -203,3 +203,29 @@ Prevenção na mesma passada (erros que o compilador ainda não tinha visto):
   acontece depois, via variável local — mexer em `self` dentro do closure era
   o mesmo problema;
 * `run_native` na 0.30 espera criador que devolve `Result`: `Ok(Box::new(...))`.
+
+### Sexta rodada: dois testes meus falhando (o código estava certo)
+
+```
+pasta_barrada_pelo_filtro_nao_e_percorrida_nem_contada_como_lida ... FAILED
+pasta_barrada_nao_e_descida_mas_aparece_no_resumo                ... FAILED
+```
+
+Os dois esperavam 1 arquivo e receberam 3 — os três da árvore `arvore()`,
+inclusive `pasta/dentro.txt`. Motivo: o teste montava o filtro com
+`perfil: Some(<a pasta que quer barrar>)`, mas `verificar` usa o perfil como
+**base** para montar `perfil\AppData`. Apontar o perfil para a pasta não a
+protege; só cria um caminho `pasta\AppData` que não existe.
+
+Descoberta que veio junto e ficou registrada em teste: das pastas protegidas,
+só as do perfil (`AppData`) dependem do perfil do usuário. `C:\Windows` é
+**absoluta** — protegida em qualquer perfil. O novo teste
+`pasta_do_sistema_e_absoluta_mas_appdata_depende_do_perfil` fixa isso.
+
+Correção: a árvore de teste passou a ter uma pasta chamada `AppData`
+(`arvore_com_appdata`), e o perfil aponta para a raiz. Três testes cobrindo:
+a pasta é podada, ela aparece no resumo e, com
+`incluir_dados_de_programa: true`, o conteúdo **é** lido.
+
+Também tirei a dependência de `sleep` no teste do relógio de aviso quando não
+é necessário (segue um teste com 60 ms, que é o caso real do timestamp).

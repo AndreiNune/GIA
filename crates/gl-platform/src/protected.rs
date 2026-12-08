@@ -201,6 +201,25 @@ mod tests {
     }
 
     #[test]
+    fn pasta_do_sistema_e_absoluta_mas_appdata_depende_do_perfil() {
+        // C:\Windows é protegida em qualquer perfil.
+        assert!(matches!(
+            verificar(Path::new(r"C:\Windows\System32"), Some(Path::new(r"D:\outro"))),
+            Protecao::Sistema(_)
+        ));
+
+        // AppData só é protegida DENTRO do perfil informado. Se o perfil não
+        // é o dono daquela pasta, a pasta não é "dados de programa".
+        assert!(matches!(
+            verificar(
+                Path::new(r"C:\Users\Ana\AppData\Local"),
+                Some(Path::new(r"C:\Users\Ana"))
+            ),
+            Protecao::Perfil(_)
+        ));
+    }
+
+    #[test]
     fn sem_perfil_ainda_protege_o_sistema() {
         let p = verificar(Path::new(r"C:\Program Files\x"), None);
         assert!(matches!(p, Protecao::Sistema(_)));

@@ -367,6 +367,19 @@ mod tests {
         dir
     }
 
+    /// raiz/
+    ///   foto.jpg (2 KB)
+    ///   AppData/
+    ///     dentro.txt (3 KB)      ← pasta que o filtro barra por padrão
+    fn arvore_com_appdata() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        fs::write(raiz.join("foto.jpg"), vec![0u8; 2048]).unwrap();
+        fs::create_dir(raiz.join("AppData")).unwrap();
+        fs::write(raiz.join("AppData").join("dentro.txt"), vec![0u8; 3072]).unwrap();
+        dir
+    }
+
     fn leitura_sem_filtro(raiz: &Path) -> Leitura {
         Leitura::nova(raiz, Filtro::sem_filtro()).com_intervalo_de_aviso(Duration::ZERO)
     }
@@ -422,22 +435,26 @@ mod tests {
         assert_eq!(leitura_sem_filtro(dir.path()).coletar(2).unwrap().len(), 2);
     }
 
-    #[test]
-    fn pasta_barrada_pelo_filtro_nao_e_percorrida_nem_contada_como_lida() {
-        let dir = arvore();
-
-        // O perfil é a subpasta "pasta": ela passa a ser "pasta de dados de
-        // programa", que o filtro barra por padrão.
-        let filtro = Filtro {
-            perfil: Some(dir.path().join("pasta")),
+    /// O filtro barra `perfil\AppData`. O `perfil` é a **base** para montar
+    /// esse caminho, não a pasta em si — por isso o teste precisa de uma
+    /// subpasta chamada `AppData`, e não de apontar o perfil para a pasta.
+    fn filtro_barrando_appdata(raiz: &Path) -> Filtro {
+        Filtro {
+            perfil: Some(raiz.to_path_buf()),
             incluir_dados_de_programa: false,
             incluir_nuvem: false,
-        };
+        }
+    }
 
-        let leitura = Leitura::nova(dir.path(), filtro).com_intervalo_de_aviso(Duration::ZERO);
+    #[test]
+    fn pasta_barrada_pelo_filtro_nao_e_percorrida_nem_contada_como_lida() {
+        let dir = arvore_com_appdata();
+
+        let leitura = Leitura::nova(dir.path(), filtro_barrando_appdata(dir.path()))
+            .com_intervalo_de_aviso(Duration::ZERO);
         let r = leitura.executar(|_| {}).unwrap();
 
-        assert_eq!(r.itens, 2, "dentro.txt não deve ser contado");
+        assert_eq!(r.itens, 1, "dentro.txt (em AppData) não deve ser contado");
         assert_eq!(
             r.puladas_por(MotivoDePular::DadosDePrograma),
             1,
@@ -447,22 +464,34 @@ mod tests {
 
     #[test]
     fn pasta_barrada_nao_e_descida_mas_aparece_no_resumo() {
-        let dir = arvore();
-        // "pasta" contém dentro.txt; ao barrá-la, o arquivo de dentro não pode
-        // ser lido (é isso que evita somar C:\Windows inteiro).
-        let filtro = Filtro {
-            perfil: Some(dir.path().join("pasta")),
-            incluir_dados_de_programa: false,
-            incluir_nuvem: false,
-        };
+        let dir = arvore_com_appdata();
 
-        let itens = Leitura::nova(dir.path(), filtro)
+        let itens = Leitura::nova(dir.path(), filtro_barrando_appdata(dir.path()))
             .com_intervalo_de_aviso(Duration::ZERO)
             .coletar(100)
             .unwrap();
 
-        assert_eq!(itens.len(), 2);
+        assert_eq!(itens.len(), 1);
         assert!(itens.iter().all(|i| i.nome != "dentro.txt"));
+    }
+
+    #[test]
+    fn incluir_dados_de_programa_le_a_pasta_barrada() {
+        let dir = arvore_com_appdata();
+
+        // A mesma árvore, agora com o pedido explícito de incluir AppData.
+        let filtro = Filtro {
+            perfil: Some(dir.path().to_path_buf()),
+            incluir_dados_de_programa: true,
+            incluir_nuvem: false,
+        };
+        let r = Leitura::nova(dir.path(), filtro)
+            .com_intervalo_de_aviso(Duration::ZERO)
+            .executar(|_| {})
+            .unwrap();
+
+        assert_eq!(r.itens, 2, "agora dentro.txt entra");
+        assert_eq!(r.puladas_por(MotivoDePular::DadosDePrograma), 0);
     }
 
     #[test]

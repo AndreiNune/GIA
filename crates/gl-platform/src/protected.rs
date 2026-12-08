@@ -43,6 +43,41 @@ const DENTRO_DO_PERFIL: &[&str] = &[
     ".gnupg",
 ];
 
+/// Pastas de ferramentas de programação, dentro do perfil.
+///
+/// ## Por que esta lista existe
+///
+/// A lista de proteção acima responde "o Guilume pode mexer aqui?". A resposta
+/// é `AppData`: programa instalado, não mexer.
+///
+/// Só que a primeira leitura real de um disco colocou **quatro cópias de
+/// `codex.exe`** entre os maiores arquivos, dentro de
+/// `C:\Users\dre in\.vscode\extensions\…`, e o `pagefile.sys` (protegido por
+/// regra absoluta) tinha sumido da lista. Ou seja: a filtragem funcionou, a
+/// lista de proteção é que estava incompleta para essa pergunta.
+///
+/// Estas pastas são cache e instalação de ferramenta — nunca são "os arquivos
+/// da pessoa", e são grandes justamente porque repetem a mesma coisa várias
+/// vezes por versão. Entram na mesma categoria de `AppData`: aparecem só em
+/// "ver tudo".
+const CACHE_DE_FERRAMENTA: &[&str] = &[
+    ".vscode",
+    ".vscode-insiders",
+    ".cursor",
+    ".antigravity",
+    ".antigravity-ide",
+    ".codex",
+    ".rustup",
+    ".cargo",
+    ".gradle",
+    ".m2",
+    ".nuget",
+    ".expo",
+    ".bun",
+    ".npm",
+    ".cache",
+];
+
 /// Pastas de sincronização — protegidas salvo pedido explícito.
 const PASTAS_DE_NUVEM: &[&str] = &[
     r"OneDrive",
@@ -114,6 +149,12 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
         let perfil = normalizar(perfil);
         for sub in DENTRO_DO_PERFIL {
             let pasta = format!("{perfil}\\{sub}");
+            if dentro_de(&alvo, &pasta) {
+                return Protecao::Perfil(pasta);
+            }
+        }
+        for ferramenta in CACHE_DE_FERRAMENTA {
+            let pasta = format!("{perfil}\\{ferramenta}");
             if dentro_de(&alvo, &pasta) {
                 return Protecao::Perfil(pasta);
             }
@@ -229,19 +270,27 @@ mod tests {
     }
 
     #[test]
-    fn pasta_de_ferramenta_dentro_do_perfil_e_protegida_mesmo_sem_perfil() {
-        // Caso real: quatro cópias de `codex.exe` apareceram entre os maiores
-        // arquivos do disco porque a gravação chama `verificar(caminho, None)`.
+    fn cache_de_ferramenta_no_perfil_e_protegido_mesmo_sem_perfil() {
+        // Caso real: quatro cópias de `codex.exe` em `.vscode\extensions\…`
+        // apareceram entre os maiores arquivos do disco, enquanto o
+        // `pagefile.sys` (regra absoluta) estava filtrado. A gravação chama
+        // `verificar(caminho, None)` — sem perfil, só a regra absoluta valia.
         let Some(perfil) = pasta_do_usuario() else {
             return; // sem perfil definido, o teste não tem o que afirmar
         };
-        let caminho = perfil.join(r".vscode\extensions\x\bin\codex.exe");
 
-        let p = verificar(&caminho, None);
-        assert!(
-            matches!(p, Protecao::Perfil(_)),
-            "pasta de ferramenta do usuário deveria ser protegida, veio {p:?}"
-        );
+        for ferramenta in [r".vscode\extensions\x\bin\codex.exe", r".cargo\bin\cargo.exe"] {
+            let caminho = perfil.join(ferramenta);
+            let p = verificar(&caminho, None);
+            assert!(
+                matches!(p, Protecao::Perfil(_)),
+                "{ferramenta} deveria ser protegida, veio {p:?}"
+            );
+        }
+
+        // E o que é da pessoa continua livre, com ou sem perfil.
+        let documento = perfil.join(r"Documentos\nota fiscal.pdf");
+        assert!(verificar(&documento, None).e_livre());
     }
 
     #[test]

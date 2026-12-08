@@ -530,3 +530,62 @@ pega sem manutenção.
 trocar para `DELETE`, rodar o `VACUUM` e voltar para `WAL` funciona, e que o
 `freelist_count` volta a zero. É o ponto mais frágil da compactação — depende
 de comportamento do SQLite, não de código meu.
+
+## 13. Décima primeira rodada: tudo compila, um teste falha, e o teste é meu vizinho errado
+
+```
+failures:
+  pasta_de_ferramenta_dentro_do_perfil_e_protegida_mesmo_sem_perfil
+
+panicked at protected.rs:241:
+  pasta de ferramenta do usuário deveria ser protegida, veio Livre
+```
+
+**O código estava certo. O teste estava errado.** Eu escrevi o teste supondo
+que `.vscode` já entrava na proteção por perfil. A lista tem `AppData`,
+`.ssh` e `.gnupg` — não tem `.vscode`. E faz sentido: a pergunta que a lista
+responde é "posso apagar/mover daqui?", onde `AppData` é programa instalado.
+`.vscode` é cache de ferramenta: apagar não quebra nada, mas também não é
+arquivo da pessoa.
+
+Duas saídas possíveis:
+
+1. mudar a asserção para esperar `Livre` — o teste passaria e a lista de
+   maiores continuaria mostrando quatro `codex.exe`;
+2. decidir que cache de ferramenta **também** não é resposta para "o que ocupa
+   o meu disco", e acrescentar à proteção.
+
+Escolhi a 2, com lista própria: `CACHE_DE_FERRAMENTA` (`.vscode`, `.cursor`,
+`.codex`, `.rustup`, `.cargo`, `.gradle`, `.m2`, `.nuget`, `.expo`…). Separada
+de `DENTRO_DO_PERFIL` porque a justificativa é outra — uma é "não mexer", a
+outra é "não é seu arquivo, é instalação de ferramenta". Ficam no mesmo
+`Protecao::Perfil`, então a tela mostra o mesmo aviso.
+
+O teste passa a afirmar as **duas** coisas: cache de ferramenta é protegido, e
+`Documentos\nota fiscal.pdf` continua livre. Um teste que só prova o caso
+protegido passaria mesmo se a proteção virasse "tudo dentro do perfil", que
+seria péssimo.
+
+### A lição de método
+
+Este é o segundo teste que falha porque a expectativa foi escrita **de
+cabeça**, não do código (`normalizar`/ponto foi o primeiro). Padrão: eu
+descrevo o comportamento que *acho* que o código tem, e escrevo a asserção
+sobre a descrição.
+
+Antes de enviar, conferi que o teste novo passa com o perfil real do
+computador do usuário (`C:\Users\dre in`), rodando a mesma lógica em Python
+com os seis casos: `.vscode`, `.cargo`, `Documentos`, `C:\pagefile.sys`,
+`C:\Windows`, `AppData`. Todos como esperado.
+
+### O aviso de `mut` desnecessário
+
+```
+warning: variable does not need to be mutable
+  --> crates\gl-store\src\lib.rs:203:13
+```
+
+Sobrou de quando `compactar` pedia `&mut self`. Foi o próprio compilador
+avisando que a decisão de API tinha mudado. Os outros três `let mut` que um
+grep apontou eram falsos positivos (`HashMap::insert` e `get_mut` são
+mutação, só não na forma `x = …`).

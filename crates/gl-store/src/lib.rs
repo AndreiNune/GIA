@@ -200,7 +200,7 @@ mod tests {
         // (disco relido, arquivos apagados). O espaço não volta sozinho.
         let dir = tempfile::tempdir().unwrap();
         let caminho = dir.path().join("guilume.db");
-        let mut db = Db::abrir_em(&caminho).unwrap();
+        let db = Db::abrir_em(&caminho).unwrap();
 
         db.conn
             .execute(

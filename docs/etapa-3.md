@@ -393,3 +393,59 @@ janela já não mostrava. Agora o terminal escreve `dia` e `dias`.
 mensagem "0 pastas" (§2), a soma dupla que gerava um número plausível (§3) e a
 instrução impossível (§5). Nenhum quebrava o programa. Todos faziam a pessoa
 entender a situação errada — e o custo disso é a confiança no resto.
+
+## §6 — 239 GB num disco de 222 GB
+
+O usuário abriu o Explorer e comparou com o que o Guilume dizia:
+
+| | Windows | Guilume |
+|---|---|---|
+| total de `C:` | **222 GB** | 239,1 GB |
+| livre em `C:` | **2,36 GB** | 3,2 GB |
+
+Nenhum dos dois números batia. E o erro não era pequeno: 17 GB a mais no
+total, e o livre — o número que mais importa num disco com 1% de folga —
+inflado em 35%. Na direção que faz a pessoa relaxar.
+
+### De onde vinha
+
+`DiscoDoRetrato.total` e `livre` eram lidos da tabela `volumes`, e essa
+tabela só é reescrita quando `ler` roda. O retrato mostrava **a última
+leitura**, não o disco.
+
+A própria estrutura já sabia que isso ia acontecer: existe um campo
+`visto_em` gravado junto, e a janela mostrava `medido há 14 dias` em letra
+pequena, embaixo, como rodapé. O programa tinha a informação de que o número
+era velho e a colocava no lugar de menor destaque possível.
+
+### A correção
+
+`retrato` mede o disco na hora (`gl_platform::listar()` →
+`GetDiskFreeSpaceExW`, a mesma chamada que o Explorer faz). Custa uma
+chamada ao sistema numa tela que já levou 0,07 s só para montar a árvore.
+
+A escolha virou função pura, `espaco_do_disco`, com dois testes:
+
+* número ao vivo existe → usa ele, e a data é agora;
+* disco sumiu no meio (pendrive, HD externo) → cai no banco, **e a data é a
+  da leitura antiga**, para a tela poder dizer que envelheceu.
+
+O terminal passou a dizer a origem em vez de deixar o número solto:
+
+```
+  3,2 GB livre de 239,1 GB no disco (medido há 14 dias — pode ter mudado)
+```
+
+`medido agora` quando é agora; `pode ter mudado` quando não é. Não é
+detalhe: `3,2 GB livres` e `2,36 GB livres` mudam a decisão de instalar
+alguma coisa.
+
+### Por que passou tanto tempo
+
+Porque o número **era plausível**. 239,1 GB cabe num disco de 256 GB, 3,2 GB
+é pouco mas não absurdo, e a árvore — a parte que a etapa estava construindo
+— estava certa. O que pegou foi a comparação com o Explorer, o que o próprio
+usuário fez.
+
+É o mesmo padrão do §3: um número sozinho não denuncia erro. Dois números da
+mesma coisa, sim.

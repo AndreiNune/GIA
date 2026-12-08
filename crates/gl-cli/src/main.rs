@@ -614,6 +614,10 @@ struct DiscoDoRetrato {
     /// Quando `total` e `livre` foram medidos, em segundos desde 1970 (`0` =
     /// não sei). A janela usa isto para dizer a idade do número em vez de
     /// mostrar "3 GB livres" de duas semanas atrás como se fosse agora.
+    ///
+    /// O `retrato` mede o disco na hora, então normalmente é o instante em que
+    /// ele rodou. Só vem do banco quando a medição ao vivo falha (disco
+    /// removido no meio), e aí a data denuncia que o número é velho.
     visto_em: i64,
 }
 
@@ -622,6 +626,26 @@ struct PastaDoRetrato {
     caminho: String,
     total: u64,
     arquivos: u64,
+}
+
+/// Decide de onde vêm `total`, `livre` e a data da medição do disco.
+///
+/// Separada de `retrato()` para poder ser testada sem tocar em disco nem em
+/// banco — foi justamente a escolha errada aqui que fez a janela mostrar um
+/// número de duas semanas antes como se fosse o de agora.
+///
+/// A ordem é: número **medido agora**, se houver; senão o do banco, e aí a data
+/// é a da última leitura, para a tela poder dizer que envelheceu.
+fn espaco_do_disco(
+    ao_vivo: Option<(u64, u64)>,
+    do_banco: (u64, u64),
+    quando_foi_lido: i64,
+    agora_segundos: i64,
+) -> (u64, u64, i64) {
+    match ao_vivo {
+        Some((total, livre)) => (total, livre, agora_segundos),
+        None => (do_banco.0, do_banco.1, quando_foi_lido),
+    }
 }
 
 /// Salva o que o Guilume já sabe sobre um disco, num arquivo que a janela abre.
@@ -692,15 +716,33 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         })
         .collect();
 
+    // O espaço livre muda a cada arquivo gravado, então o banco quase sempre
+    // está desatualizado — ele só é reescrito quando `ler` roda. Na primeira
+    // versão o retrato usava os números do banco: uma imagem de 14 dias antes,
+    // com 3,2 GB livres num disco que o Windows dizia ter 2,36 GB.
+    //
+    // Medir aqui custa uma chamada ao sistema e é o único número da tela que
+    // pode ser exato. Se a medição falhar (disco removido no meio), cai no
+    // banco — mas então a data diz que é velho.
+    let medido_agora = gl_platform::listar()
+        .into_iter()
+        .find(|v| v.letra.eq_ignore_ascii_case(&letra));
+    let (total_agora, livre_agora, visto_em) = espaco_do_disco(
+        medido_agora.map(|v| (v.total, v.livre)),
+        (disco.total, disco.livre),
+        db.quando_foi_medido(&letra)?.unwrap_or(0),
+        agora() / 1000,
+    );
+
     let retrato = Retrato {
         formato: 1,
         gerado_em: agora(),
         disco: DiscoDoRetrato {
             letra: disco.letra.clone(),
             rotulo: disco.rotulo.clone(),
-            total: disco.total,
-            livre: disco.livre,
-            visto_em: db.quando_foi_medido(&letra)?.unwrap_or(0),
+            total: total_agora,
+            livre: livre_agora,
+            visto_em,
         },
         maiores_pastas,
         arvore,
@@ -757,10 +799,14 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
             format_size(retrato.disco.total)
         );
         // `dia(s)` é texto de máquina. A janela já não mostra isso.
+        //
+        // A data só entra quando o número é velho: medido agora, ela é ruído.
+        // Quando é velho, é a informação mais importante da linha — o disco
+        // pode ter enchido desde então.
         match idade_em_dias(retrato.disco.visto_em) {
-            0 => {}
-            1 => linha.push_str(" (medido há 1 dia)"),
-            dias => linha.push_str(&format!(" (medido há {dias} dias)")),
+            0 => linha.push_str(" (medido agora)"),
+            1 => linha.push_str(" (medido há 1 dia — pode ter mudado)"),
+            dias => linha.push_str(&format!(" (medido há {dias} dias — pode ter mudado)")),
         }
         println!("{linha}");
 
@@ -1105,6 +1151,37 @@ mod testes {
         let ana = &raiz.filhos[1].filhos[0];
         assert_eq!(ana.nome, "Ana");
         assert_eq!(ana.filhos[0].nome, "Grande", "e o maior primeiro lá dentro");
+    }
+
+    #[test]
+    fn espaco_do_disco_prefere_o_numero_medido_agora() {
+        // O bug: a janela mostrava `3,2 GB livres de 239,1 GB` enquanto o
+        // Windows dizia `2,36 GB livres de 222 GB`. O retrato pegava os dois
+        // números do banco, que só é reescrito quando `ler` roda — no caso,
+        // 14 dias antes.
+        //
+        // Um disco que enche em duas semanas é a regra, não a exceção: é
+        // exatamente por isso que a pessoa abre esta tela.
+        let banco = (239_100_000_000, 3_200_000_000);
+        let ao_vivo = (222_000_000_000, 2_360_000_000);
+
+        let (total, livre, visto) = espaco_do_disco(Some(ao_vivo), banco, 1_000, 9_999);
+        assert_eq!(total, 222_000_000_000, "usou o total velho do banco");
+        assert_eq!(livre, 2_360_000_000, "usou o livre velho do banco");
+        assert_eq!(visto, 9_999, "a data tem de ser a de agora, não a da leitura");
+    }
+
+    #[test]
+    fn espaco_do_disco_cai_no_banco_quando_o_disco_sumiu() {
+        // Disco removido no meio (pendrive, HD externo): não há número ao
+        // vivo. Usar o do banco é melhor que mostrar zero — desde que a data
+        // revele que é velho, e é o que este teste exige.
+        let banco = (239_100_000_000, 3_200_000_000);
+
+        let (total, livre, visto) = espaco_do_disco(None, banco, 1_000, 9_999);
+        assert_eq!(total, banco.0);
+        assert_eq!(livre, banco.1);
+        assert_eq!(visto, 1_000, "a data tem de ser a da leitura antiga");
     }
 
     #[test]

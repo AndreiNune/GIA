@@ -38,6 +38,21 @@ pub struct PastaGrande {
     pub arquivos: i64,
 }
 
+/// Uma pasta como ela está guardada, para montar a árvore na tela.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastaNaArvore {
+    /// Caminho completo.
+    pub caminho: String,
+    /// Quantos níveis abaixo da raiz do disco (a raiz é 0).
+    pub profundidade: i64,
+    /// Bytes dos arquivos que estão **diretamente** nela.
+    pub bytes: u64,
+    /// Quantos arquivos diretamente nela.
+    pub arquivos: i64,
+    /// `true` para `Windows`, `AppData` e afins.
+    pub protegida: bool,
+}
+
 impl Db {
     /// Grava (ou atualiza) um lote de arquivos do disco.
     ///
@@ -50,13 +65,19 @@ impl Db {
         }
 
         let tx = self.conn_raw().transaction().map_err(erro)?;
+
+        // A pasta de cada arquivo é resolvida e criada **antes** das gravações:
+        // o gatilho da migração 002 soma em `pastas` usando `pasta_id`, então
+        // ele precisa existir na hora do INSERT.
+        let pastas = garantir_pastas(&tx, volume_id, itens)?;
+
         {
             let mut stmt = tx
                 .prepare_cached(
                     "INSERT INTO arquivos
                         (volume_id, pasta_id, nome, nome_busca, caminho, tipo, tamanho,
                          modificado_em, aberto_em, protegido, em_uso, lido_em)
-                     VALUES (?1, NULL, ?2, ?9, ?3, ?4, ?5, ?6, ?7, ?8, 0, strftime('%s','now'))
+                     VALUES (?1, ?10, ?2, ?9, ?3, ?4, ?5, ?6, ?7, ?8, 0, strftime('%s','now'))
                      ON CONFLICT(volume_id, caminho) DO UPDATE SET
                         nome          = excluded.nome,
                         nome_busca    = excluded.nome_busca,
@@ -73,6 +94,8 @@ impl Db {
                 let protegido =
                     !gl_platform::protected::verificar(Path::new(&item.caminho), None).e_livre();
 
+                let pasta_id = pasta_de(&item.caminho).and_then(|p| pastas.get(&p).copied());
+
                 stmt.execute(params![
                     volume_id,
                     item.nome,
@@ -83,10 +106,12 @@ impl Db {
                     item.aberto_em,
                     protegido as i32,
                     normalizar(&item.nome),
+                    pasta_id,
                 ])
                 .map_err(erro)?;
             }
         }
+
         tx.commit().map_err(erro)?;
         Ok(())
     }
@@ -119,12 +144,25 @@ impl Db {
     ///
     /// `pasta` limita a uma pasta (prefixo de caminho); `None` olha o disco
     /// inteiro. `acima_de` filtra por tamanho mínimo em bytes.
+    ///
+    /// ## Por que arquivo protegido fica de fora
+    ///
+    /// A primeira leitura de um disco real devolveu isto no topo da lista:
+    /// `pagefile.sys`, quatro cópias de `codex.exe` dentro de extensões do
+    /// editor e dois objetos internos do `.git`. Os números estavam certos —
+    /// os arquivos são grandes mesmo. Mas a pergunta da pessoa era "o que está
+    /// ocupando **o meu** disco?", e a resposta útil não é o arquivo de
+    /// paginação do Windows nem o cache do editor.
+    ///
+    /// A lista mostra o que a pessoa pode decidir. Quem quiser ver tudo passa
+    /// `incluir_protegidos = true` — é o que a tela de Configurações faz.
     pub fn maiores(
         &self,
         volume_id: i64,
         pasta: Option<&str>,
         acima_de: u64,
         limite: usize,
+        incluir_protegidos: bool,
     ) -> Result<Vec<FileRecord>> {
         let mut sql = String::from(
             "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
@@ -132,97 +170,115 @@ impl Db {
              FROM arquivos
              WHERE volume_id = ?1 AND tamanho >= ?2",
         );
-        if pasta.is_some() {
-            sql.push_str(" AND caminho LIKE ?3");
+        if !incluir_protegidos {
+            sql.push_str(" AND protegido = 0");
         }
-        sql.push_str(" ORDER BY tamanho DESC LIMIT ?4");
+        let posicao_pasta = 3;
+        if pasta.is_some() {
+            sql.push_str(&format!(" AND caminho LIKE ?{posicao_pasta}"));
+        }
+        let posicao_limite = if pasta.is_some() {
+            posicao_pasta + 1
+        } else {
+            posicao_pasta
+        };
+        sql.push_str(&format!(" ORDER BY tamanho DESC LIMIT ?{posicao_limite}"));
 
         let limite = limite.min(10_000) as i64;
         let padrao = pasta.map(|p| format!("{}%", p.trim_end_matches('\\')));
 
-        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
+        // Lista heterogênea (inteiro, inteiro, [texto], inteiro) montada uma
+        // vez só: evita um ramo de código por combinação de filtros.
+        let mut parametros = vec![
+            rusqlite::types::Value::Integer(volume_id),
+            rusqlite::types::Value::Integer(acima_de as i64),
+        ];
+        if let Some(p) = padrao {
+            parametros.push(rusqlite::types::Value::Text(p));
+        }
+        parametros.push(rusqlite::types::Value::Integer(limite));
 
-        let resultado = match padrao {
-            Some(p) => stmt
-                .query_map(
-                    params![volume_id, acima_de as i64, p, limite],
-                    linha_para_arquivo,
-                )
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(erro),
-            None => stmt
-                .query_map(
-                    params![volume_id, acima_de as i64, "", limite],
-                    linha_para_arquivo,
-                )
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(erro),
-        };
-        resultado
+        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
+        stmt.query_map(rusqlite::params_from_iter(parametros), linha_para_arquivo)
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro)
     }
 
-    /// Pastas que mais ocupam espaço.
+    /// Pastas que mais ocupam espaço, por soma **direta** dos arquivos.
     ///
-    /// A primeira versão disto usava `reverse()`/`instr()` no SQL para cortar o
-    /// caminho no último separador. **`reverse` não existe no SQLite** — e,
-    /// mesmo se existisse, seria esperteza demais para uma consulta que vai ser
-    /// lida por outra pessoa. Aqui o agrupamento é feito em Rust, com
-    /// `Path::parent()`, que é a operação certa para a tarefa.
+    /// A CLI **não** usa esta função: ela pede [`Db::pastas_do_disco`] e soma a
+    /// árvore, porque a pergunta da pessoa inclui as subpastas. Esta aqui
+    /// responde "o que está direto na pasta" e serve de apoio a testes e à
+    /// conferência de números.
     ///
-    /// Para a árvore completa (soma de cada pasta e de todas as subpastas), a
-    /// Etapa 3 acumula em `pastas.tamanho`.
+    /// Lê `pastas`, que é mantida em dia pela gravação — não varre mais os
+    /// arquivos a cada pergunta. Antes disto, cada chamada lia até 500 mil
+    /// linhas de `arquivos` e agrupava em Rust; a soma de uma pasta não muda
+    /// entre duas consultas, então era trabalho repetido.
+    ///
+    /// O número aqui é o que está **na pasta**, sem as subpastas. A soma da
+    /// árvore é outro cálculo (Etapa 3), e é barato justamente porque este já
+    /// está pronto.
     pub fn pastas_que_mais_ocupam(
         &self,
         volume_id: i64,
         limite: usize,
+        incluir_protegidas: bool,
     ) -> Result<Vec<PastaGrande>> {
+        let mut sql = String::from(
+            "SELECT caminho, tamanho, arquivos FROM pastas
+             WHERE volume_id = ?1 AND arquivos > 0",
+        );
+        if !incluir_protegidas {
+            sql.push_str(" AND protegida = 0");
+        }
+        sql.push_str(" ORDER BY tamanho DESC, caminho ASC LIMIT ?2");
+
+        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
+        let lista = stmt
+            .query_map(params![volume_id, limite.min(1_000) as i64], |r| {
+                Ok(PastaGrande {
+                    caminho: r.get(0)?,
+                    bytes: r.get::<_, i64>(1)? as u64,
+                    arquivos: r.get(2)?,
+                })
+            })
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro);
+        lista
+    }
+
+    /// Todas as pastas de um disco, da mais rasa para a mais funda.
+    ///
+    /// É a matéria-prima da árvore: com os caminhos em ordem, montar a
+    /// hierarquia na tela é uma passada só, sem consulta por pasta. Ordenado
+    /// por caminho (e não por id), a pasta sempre vem antes das filhas, o que
+    /// permite somar de baixo para cima em uma única varredura.
+    pub fn pastas_do_disco(&self, volume_id: i64) -> Result<Vec<PastaNaArvore>> {
         let mut stmt = self
             .conn()
             .prepare(
-                "SELECT caminho, tamanho FROM arquivos
-                 WHERE volume_id = ?1
-                 ORDER BY tamanho DESC
-                 LIMIT 500000",
+                "SELECT caminho, profundidade, tamanho, arquivos, protegida
+                   FROM pastas
+                  WHERE volume_id = ?1
+                  ORDER BY caminho ASC",
             )
             .map_err(erro)?;
 
-        let linhas_resultado = stmt
-            .query_map([volume_id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+        stmt.query_map([volume_id], |r| {
+            Ok(PastaNaArvore {
+                caminho: r.get(0)?,
+                profundidade: r.get(1)?,
+                bytes: r.get::<_, i64>(2)? as u64,
+                arquivos: r.get(3)?,
+                protegida: r.get::<_, i32>(4)? != 0,
             })
-            .map_err(erro)?
-            .collect::<rusqlite::Result<Vec<_>>>();
-        let linhas = linhas_resultado.map_err(erro)?;
-
-        let mut por_pasta: std::collections::HashMap<String, (u64, i64)> =
-            std::collections::HashMap::new();
-
-        for (caminho, tamanho) in linhas {
-            let pasta = Path::new(&caminho)
-                .parent()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let entrada = por_pasta.entry(pasta).or_insert((0, 0));
-            entrada.0 += tamanho;
-            entrada.1 += 1;
-        }
-
-        let mut lista: Vec<PastaGrande> = por_pasta
-            .into_iter()
-            .map(|(caminho, (bytes, arquivos))| PastaGrande {
-                caminho,
-                bytes,
-                arquivos,
-            })
-            .collect();
-
-        // Maior primeiro; empate pelo caminho, para a lista não dançar entre
-        // duas execuções.
-        lista.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.caminho.cmp(&b.caminho)));
-        lista.truncate(limite.min(1_000));
-        Ok(lista)
+        })
+        .map_err(erro)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(erro)
     }
 
     /// Busca por parte do nome.
@@ -397,6 +453,127 @@ pub(crate) fn linha_para_arquivo(r: &Row<'_>) -> rusqlite::Result<FileRecord> {
     })
 }
 
+/// Cria as pastas do lote (e os ancestrais delas) e devolve
+/// `caminho da pasta → id`.
+///
+/// ## Por que a pasta-pai também entra
+///
+/// A árvore da Etapa 3 precisa das pastas que **só contêm subpastas** — por
+/// exemplo `C:\Users` com 40 subpastas e nenhum arquivo solto. Se só as
+/// pastas com arquivo direto fossem criadas, a árvore teria buracos e a soma
+/// da árvore erraria para menos.
+///
+/// ## Por que a soma não acontece aqui
+///
+/// Quem soma é o gatilho da migração 002, na hora do `INSERT`/`UPDATE` do
+/// arquivo. A primeira versão somava aqui, em Rust, e a simulação mostrou o
+/// defeito: reler o disco somava tudo outra vez. Com gatilho, a regra é uma
+/// só e vale para qualquer caminho que grave um arquivo.
+fn garantir_pastas(
+    tx: &rusqlite::Transaction<'_>,
+    volume_id: i64,
+    itens: &[ArquivoNovo],
+) -> Result<std::collections::HashMap<String, i64>> {
+    use std::collections::HashMap;
+
+    let mut ids: HashMap<String, i64> = HashMap::new();
+    let mut caminhos: Vec<String> = Vec::new();
+
+    for item in itens {
+        let Some(pasta) = pasta_de(&item.caminho) else {
+            continue; // arquivo na raiz do disco: não tem pasta
+        };
+        for ancestral in linhagem(&pasta) {
+            if ids.contains_key(&ancestral) {
+                continue;
+            }
+            if !caminhos.contains(&ancestral) {
+                caminhos.push(ancestral);
+            }
+        }
+    }
+
+    if caminhos.is_empty() {
+        return Ok(ids);
+    }
+
+    {
+        let mut criar = tx
+            .prepare_cached(
+                "INSERT OR IGNORE INTO pastas
+                    (volume_id, pai_id, nome, caminho, profundidade, protegida)
+                 VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(erro)?;
+
+        for caminho in &caminhos {
+            let nome = caminho.rsplit('\\').next().unwrap_or(caminho).to_string();
+            // A proteção é decidida aqui, não na consulta: gravar o marcador
+            // agora evita recalcular prefixo em cada listagem da interface.
+            let protegida =
+                !gl_platform::protected::verificar(Path::new(caminho), None).e_livre();
+            criar
+                .execute(params![
+                    volume_id,
+                    nome,
+                    caminho,
+                    profundidade_de(caminho),
+                    protegida as i32
+                ])
+                .map_err(erro)?;
+        }
+    }
+
+    {
+        let mut achar = tx
+            .prepare_cached("SELECT id FROM pastas WHERE volume_id = ?1 AND caminho = ?2")
+            .map_err(erro)?;
+
+        for caminho in caminhos {
+            let id: i64 = achar
+                .query_row(params![volume_id, caminho], |r| r.get(0))
+                .map_err(erro)?;
+            ids.insert(caminho, id);
+        }
+    }
+
+    Ok(ids)
+}
+
+/// Caminho da pasta onde o arquivo está (`C:\a\b.txt` → `C:\a`).
+///
+/// Devolve `None` para o que está na raiz (`C:\b.txt`), porque a raiz não é
+/// uma pasta da árvore — é o disco.
+fn pasta_de(caminho: &str) -> Option<String> {
+    let normalizado = caminho.replace('/', "\\");
+    let pasta = normalizado.rfind('\\').map(|i| &normalizado[..i])?;
+    if pasta.is_empty() || pasta.ends_with(':') {
+        None
+    } else {
+        Some(pasta.to_string())
+    }
+}
+
+/// A pasta e todas as pastas acima dela, da mais rasa para a mais funda.
+fn linhagem(pasta: &str) -> Vec<String> {
+    let mut saida = Vec::new();
+    let mut atual = pasta;
+    loop {
+        saida.push(atual.to_string());
+        match atual.rfind('\\') {
+            Some(i) if i > 2 => atual = &atual[..i],
+            _ => break,
+        }
+    }
+    saida.reverse();
+    saida
+}
+
+/// `C:\a\b` → 2 (a raiz do disco é profundidade 0).
+fn profundidade_de(pasta: &str) -> i64 {
+    pasta.matches('\\').count() as i64
+}
+
 pub(crate) fn tipo_para_texto(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Pasta => "pasta",
@@ -503,7 +680,7 @@ mod tests {
         )
         .unwrap();
 
-        let lista = db.maiores(v, None, 0, 10).unwrap();
+        let lista = db.maiores(v, None, 0, 10, false).unwrap();
         assert_eq!(lista[0].nome, "grande.mkv");
         assert_eq!(lista[1].nome, "medio.pdf");
         assert_eq!(lista[2].nome, "pequeno.txt");
@@ -522,10 +699,10 @@ mod tests {
         )
         .unwrap();
 
-        let acima = db.maiores(v, None, 500, 10).unwrap();
+        let acima = db.maiores(v, None, 500, 10, false).unwrap();
         assert_eq!(acima.len(), 2);
 
-        let dois = db.maiores(v, None, 0, 2).unwrap();
+        let dois = db.maiores(v, None, 0, 2, false).unwrap();
         assert_eq!(dois.len(), 2);
     }
 
@@ -542,7 +719,7 @@ mod tests {
         )
         .unwrap();
 
-        let lista = db.maiores(v, Some(r"C:\Users\Ana\Fotos"), 0, 10).unwrap();
+        let lista = db.maiores(v, Some(r"C:\Users\Ana\Fotos"), 0, 10, false).unwrap();
         assert_eq!(lista.len(), 2);
         assert_eq!(lista[0].nome, "video.mp4");
     }
@@ -689,10 +866,169 @@ mod tests {
         )
         .unwrap();
 
-        let pastas = db.pastas_que_mais_ocupam(v, 10).unwrap();
+        let pastas = db.pastas_que_mais_ocupam(v, 10, true).unwrap();
         assert_eq!(pastas.len(), 2, "Videos e Documentos");
         assert_eq!(pastas[0].bytes, 3_000);
         assert_eq!(pastas[0].arquivos, 2);
         assert!(pastas[0].caminho.ends_with("Videos"), "pasta: {}", pastas[0].caminho);
+    }
+
+    #[test]
+    fn arquivo_de_pasta_protegida_fica_fora_dos_maiores() {
+        let (mut db, v) = banco_com_disco();
+        // O arquivo de paginação do Windows: real, enorme e não é da pessoa.
+        let paginacao = ArquivoNovo {
+            caminho: r"C:\pagefile.sys".into(),
+            nome: "pagefile.sys".into(),
+            kind: EntryKind::Outro,
+            tamanho: 6_300_000_000,
+            modificado_em: 1_700_000_000,
+            aberto_em: None,
+        };
+
+        db.gravar_itens(
+            v,
+            &[item("meu-video.mp4", 700_000_000, "Videos"), paginacao],
+        )
+        .unwrap();
+
+        let da_pessoa = db.maiores(v, None, 0, 10, false).unwrap();
+        assert_eq!(da_pessoa.len(), 1, "pagefile.sys não deve aparecer");
+        assert_eq!(da_pessoa[0].nome, "meu-video.mp4");
+
+        // Quem pedir a lista completa (Configurações) vê tudo.
+        let tudo = db.maiores(v, None, 0, 10, true).unwrap();
+        assert_eq!(tudo.len(), 2);
+        assert_eq!(tudo[0].nome, "pagefile.sys");
+    }
+
+    #[test]
+    fn pasta_sem_arquivo_direto_continua_na_arvore() {
+        // A árvore precisa das pastas que só contêm subpastas; senão o
+        // caminho até um arquivo fundo fica com buracos.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("fundo.txt", 10, r"A\B\C")])
+            .unwrap();
+
+        let arvore = db.pastas_do_disco(v).unwrap();
+        let caminhos: Vec<&str> = arvore.iter().map(|p| p.caminho.as_str()).collect();
+
+        assert!(caminhos.iter().any(|c| c.ends_with(r"\A")), "{caminhos:?}");
+        assert!(caminhos.iter().any(|c| c.ends_with(r"\A\B")), "{caminhos:?}");
+        assert!(caminhos.iter().any(|c| c.ends_with(r"\A\B\C")), "{caminhos:?}");
+
+        // Só a pasta do arquivo soma bytes; as de cima somam depois (árvore).
+        let c = arvore
+            .iter()
+            .find(|p| p.caminho.ends_with(r"A\B\C"))
+            .unwrap();
+        assert_eq!(c.bytes, 10);
+        assert_eq!(c.arquivos, 1);
+        assert_eq!(c.profundidade, 5, "C:\Users\Ana\A\B\C");
+
+        let a = arvore.iter().find(|p| p.caminho.ends_with(r"\A")).unwrap();
+        assert_eq!(a.bytes, 0, "pasta que só tem subpasta não soma direto");
+
+        // Ordem por caminho: a pasta sempre vem antes das filhas — é o que
+        // permite somar a árvore numa passada só.
+        let pos_a = arvore.iter().position(|p| p.caminho.ends_with(r"\A")).unwrap();
+        let pos_c = arvore
+            .iter()
+            .position(|p| p.caminho.ends_with(r"A\B\C"))
+            .unwrap();
+        assert!(pos_a < pos_c);
+    }
+
+    #[test]
+    fn soma_da_pasta_sobrevive_a_regravacao() {
+        // A leitura é refeita várias vezes; o tamanho da pasta não pode
+        // inflar a cada leitura.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+
+        let pastas = db.pastas_que_mais_ocupam(v, 10, true).unwrap();
+        let videos = pastas.iter().find(|p| p.caminho.ends_with("Videos")).unwrap();
+        assert_eq!(videos.bytes, 1_000, "três leituras, um arquivo de 1 KB");
+        assert_eq!(videos.arquivos, 1);
+    }
+
+    #[test]
+    fn arquivo_na_raiz_do_disco_nao_cria_pasta() {
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[ArquivoNovo {
+                caminho: r"C:\solto.txt".into(),
+                nome: "solto.txt".into(),
+                kind: EntryKind::Documento,
+                tamanho: 5,
+                modificado_em: 0,
+                aberto_em: None,
+            }],
+        )
+        .unwrap();
+
+        assert_eq!(db.contar_arquivos(v).unwrap(), 1);
+        assert!(
+            db.pastas_que_mais_ocupam(v, 10, true).unwrap().is_empty(),
+            "a raiz do disco não é pasta"
+        );
+    }
+
+    #[test]
+    fn soma_da_pasta_bate_com_a_soma_dos_arquivos() {
+        // Guarda-corpo contra descompasso entre o gatilho e o que está em
+        // `arquivos`: se um caminho de gravação novo esquecer o `pasta_id`, a
+        // soma da pasta fica menor que a dos arquivos e este teste acusa.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[
+                item("a.bin", 1_000, r"Videos\2024"),
+                item("b.bin", 2_000, r"Videos\2024"),
+                item("c.bin", 500, "Documentos"),
+            ],
+        )
+        .unwrap();
+        // Uma releitura, que é o caso normal: o Guilume lê o disco toda vez
+        // que abre.
+        db.gravar_itens(
+            v,
+            &[
+                item("a.bin", 1_000, r"Videos\2024"),
+                item("b.bin", 2_000, r"Videos\2024"),
+                item("c.bin", 500, "Documentos"),
+            ],
+        )
+        .unwrap();
+
+        let soma_arquivos = db.tamanho_total(v).unwrap();
+        let soma_pastas: u64 = db
+            .pastas_que_mais_ocupam(v, 100, true)
+            .unwrap()
+            .iter()
+            .map(|p| p.bytes)
+            .sum();
+        assert_eq!(
+            soma_pastas, soma_arquivos,
+            "pastas e arquivos têm de somar o mesmo"
+        );
+
+        let videos = db
+            .pastas_que_mais_ocupam(v, 100, true)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.caminho.ends_with(r"Videos\2024"))
+            .unwrap();
+        assert_eq!((videos.bytes, videos.arquivos), (3_000, 2));
+    }
+
+    #[test]
+    fn pasta_de_caminho_ignora_barra_ao_contrario() {
+        assert_eq!(pasta_de(r"C:\a\b.txt").as_deref(), Some(r"C:\a"));
+        assert_eq!(pasta_de("C:/a/b.txt").as_deref(), Some(r"C:\a"));
+        assert_eq!(pasta_de(r"C:\solto.txt"), None);
     }
 }

@@ -330,3 +330,106 @@ O que os números dizem sobre a Etapa 3: com 315 mil arquivos, calcular
 impressão digital de **todos** levaria horas. O caminho certo é só para
 candidatos (mesmo tamanho, mesmo tipo), e isso precisa de uma coluna de
 tamanho já indexada — que existe.
+
+## 10. A segunda leitura real (e o que ela corrigiu)
+
+```
+$ guilume maiores C: 20
+   1.    6,3 GB  pagefile.sys
+   2.  737,3 MB  Apresentação Cloud.mp4
+   3.    674 MB  OneDrive_1_10-03-2026.zip
+   ...
+   5.    369 MB  codex.exe
+   6.  363,7 MB  codex.exe      ← quatro cópias do mesmo programa
+```
+
+```
+$ guilume buscar nota
+50 arquivo(s) com "nota"
+   198,5 KB  System.ComponentModel.Annotations.dll
+   ...
+```
+
+```
+$ guilume diagnosticar
+  Versão        1 · 136,4 MB em disco
+```
+
+Três respostas tecnicamente corretas e praticamente inúteis. É o tipo de
+problema que só aparece com disco de verdade.
+
+### 1. A lista de maiores não era a lista da pessoa
+
+`pagefile.sys` é arquivo do Windows, e o `codex.exe` aparece quatro vezes
+porque o editor guarda uma cópia por versão. Os números estavam certos — mas
+a pergunta era "o que ocupa **o meu** disco".
+
+Decisão: **arquivo em pasta protegida sai da lista**, salvo pedido explícito
+(`guilume maiores C: 20 tudo`). Não é censura: o dado continua no banco, a
+tela de Configurações mostra a lista completa, e a coluna `protegido` já
+existia para isso.
+
+### 2. A busca achou o que foi pedido, não o que se queria
+
+Quem digita `nota` espera uma nota fiscal, não `System.ComponentModel.Annotations.dll`.
+O resultado está certo e continua sendo mostrado — mas classificado: a busca
+passa a ordenar por pasta de uso primeiro, cache e pasta de programa depois.
+
+### 3. O banco de 136 MB para 315 mil arquivos
+
+Cabem ~450 bytes por arquivo. O culpado principal: um índice em `nome_busca`
+que **nunca é usado**. A busca é `LIKE '%nota%'`, e `%` no começo impede o uso
+de índice — o SQLite varre a tabela de qualquer jeito. Índice que não se paga
+é espaço puro.
+
+Migração 002 remove esse índice e o de `conteudo` (vazio até a Etapa 3),
+adiciona o de `(volume_id, tipo, tamanho)` — que a interface vai usar em
+"todas as fotos", "todos os vídeos" — e ativa a soma por pasta.
+
+### 4. A soma por pasta: a tentativa que falhou
+
+Primeira versão: somar em Rust, por lote, com `tamanho = tamanho + …`.
+A simulação em SQLite mostrou o defeito em duas linhas:
+
+```
+1ª leitura → C:\Users\Ana\Videos = 3000
+2ª leitura → C:\Users\Ana\Videos = 6000   ← reler o disco DOBRAVA a conta
+```
+
+Reler o disco é o caso normal — acontece toda vez que o programa abre. Somar
+por incremento não sobrevive a isso.
+
+Segunda versão: gatilho no banco (`AFTER INSERT` soma, `AFTER UPDATE` ajusta
+pela diferença, `AFTER DELETE` devolve). Uma regra só, válida para qualquer
+caminho que grave um arquivo — inclusive um teste ou uma correção manual. O
+caminho da pasta é resolvido em Rust (onde essa conta é fácil) e gravado em
+`arquivos.pasta_id`; o gatilho é curto porque só precisa do id.
+
+Verificado na simulação: mesma leitura três vezes → 1.000 bytes; arquivo que
+cresce → ajusta; arquivo apagado → devolve. Soma das pastas = soma dos
+arquivos.
+
+### 5. "Onde está o espaço" precisa da árvore, não da pasta solta
+
+`pastas.tamanho` guarda o que está **direto** na pasta. A pergunta da pessoa
+inclui subpastas — `C:\Users` com 2 KB de arquivo solto mas 40 GB de subpasta
+tem que aparecer com 40 GB.
+
+A soma da árvore é feita em uma passada: `pastas_do_disco` devolve ordenado
+por caminho, e ordem alfabética garante que a pasta vem antes das filhas;
+percorrendo de trás para frente, cada pasta já está fechada quando chega a vez
+de somar na de cima. Sem recursão, sem consulta por pasta.
+
+| Antes | Depois |
+| --- | --- |
+| varria até 500 mil linhas a cada pergunta | lê só as pastas, já somadas |
+| `C:\Users` aparecia com 2 KB | aparece com o total real |
+
+### 6. O progresso mostrava pasta onde o Guilume não entra
+
+No log apareceu `...extensions\...\config\01-next-config-js · 4 sem acesso`.
+Essas pastas não existem mais no disco (cache de extensão do editor): o
+`walkdir` as listou e o `stat` falhou. Correto — e irrelevante para a pessoa.
+Mostrar caminho de pasta do sistema no andamento sugere que o Guilume está
+tentando entrar onde não deve. A pasta mostrada passa a ser a do último
+arquivo lido, que é sempre uma pasta com conteúdo.

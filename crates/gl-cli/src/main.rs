@@ -31,7 +31,20 @@ fn main() -> ExitCode {
     let resultado = match comando {
         "volumes" | "discos" => volumes(),
         "ler" | "scan" => ler(args.get(1).map(String::as_str).unwrap_or("")),
-        "maiores" | "grandes" => maiores(
+        "maiores" | "grandes" => {
+            // `guilume maiores C: 20 tudo` inclui o que está em pasta
+            // protegida (pagefile.sys, cache de editor…).
+            let tudo = args.iter().any(|a| a == "tudo" || a == "--tudo");
+            maiores(
+                args.get(1).map(String::as_str).unwrap_or("C:"),
+                args
+                    .get(2)
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(20),
+                tudo,
+            )
+        }
+        "pastas" | "espaco" => pastas(
             args.get(1).map(String::as_str).unwrap_or("C:"),
             args.get(2).and_then(|v| v.parse::<usize>().ok()).unwrap_or(20),
         ),
@@ -70,6 +83,8 @@ fn ajuda() {
          \x20 volumes              lista os discos e pendrives conectados\n\
          \x20 ler C:               lê o disco e guarda o inventário\n\
          \x20 maiores C: [n]       os n maiores arquivos do disco (20 por padrão)\n\
+         \x20                      acrescente \"tudo\" para incluir pastas do sistema\n\
+         \x20 pastas C: [n]        as n pastas que mais ocupam espaço\n\
          \x20 buscar <texto>       procura arquivos pelo nome\n\
          \x20 assuntos             lista os assuntos criados\n\
          \x20 diagnosticar         onde ficam os dados e o estado do banco\n\
@@ -130,6 +145,22 @@ fn diagnosticar() -> Result<()> {
             );
             println!("  Discos        {} conhecidos", db.volumes()?.len());
             println!("  Assuntos      {} criados", db.assuntos()?.len());
+
+            // Números que explicam o tamanho do banco. Um banco grande não é
+            // erro — é o preço de responder em milissegundos —, mas quem
+            // apaga e relê o disco quer saber o que está ocupando.
+            let total: i64 = db.contar_arquivos_total()?;
+            println!("  Inventário    {} arquivos indexados", milhar(total as u64));
+            if total > 0 {
+                println!(
+                    "  Média         {} bytes por arquivo",
+                    db.tamanho_em_disco() / total.max(1) as u64
+                );
+            }
+            let compactado = db.compactar()?;
+            if compactado > 0 {
+                println!("  Compactado    {} liberados agora", format_size(compactado));
+            }
         }
         Err(e) => println!("  Banco         não foi possível preparar: {e}"),
     }
@@ -234,7 +265,7 @@ fn ler(letra: &str) -> Result<()> {
     Ok(())
 }
 
-fn maiores(letra: &str, quantos: usize) -> Result<()> {
+fn maiores(letra: &str, quantos: usize, tudo: bool) -> Result<()> {
     let db = abrir_banco()?;
     let letra = gl_scanner::normalizar_letra(letra)?;
     let Some(disco) = db.volume_por_letra(&letra)? else {
@@ -242,7 +273,7 @@ fn maiores(letra: &str, quantos: usize) -> Result<()> {
         return Ok(());
     };
 
-    let lista = db.maiores(disco.id.0, None, 0, quantos)?;
+    let lista = db.maiores(disco.id.0, None, 0, quantos, tudo)?;
     if lista.is_empty() {
         println!(
             "Nenhum arquivo guardado para {letra}. Rode: guilume ler {letra}"
@@ -251,6 +282,9 @@ fn maiores(letra: &str, quantos: usize) -> Result<()> {
     }
 
     println!("Maiores arquivos de {letra}\n");
+    if !tudo {
+        println!("  (arquivos em pastas do sistema ficam de fora — use \"tudo\" para vê-los)\n");
+    }
     for (i, a) in lista.iter().enumerate() {
         println!(
             "  {:>2}. {:>9}  {}",
@@ -261,6 +295,96 @@ fn maiores(letra: &str, quantos: usize) -> Result<()> {
         println!("      {}", a.caminho.display());
     }
     Ok(())
+}
+
+fn pastas(letra: &str, quantas: usize) -> Result<()> {
+    let db = abrir_banco()?;
+    let letra = gl_scanner::normalizar_letra(letra)?;
+    let Some(disco) = db.volume_por_letra(&letra)? else {
+        println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
+        return Ok(());
+    };
+
+    // Duas perguntas diferentes, dois números diferentes:
+    //
+    // * `direto` — o que está na pasta, sem subpastas (é como o banco guarda);
+    // * `com_subpastas` — a pasta inteira, somando a árvore.
+    //
+    // Quem pergunta "onde está meu espaço" quer o segundo. Mostrar só o
+    // primeiro daria respostas estranhas do tipo `C:\\Users` com 2 KB.
+    let arvore = db.pastas_do_disco(disco.id.0)?;
+    if arvore.is_empty() {
+        println!("Nenhuma pasta guardada para {letra}. Rode: guilume ler {letra}");
+        return Ok(());
+    }
+
+    let somas = soma_da_arvore(&arvore);
+
+    let mut lista: Vec<(String, u64, i64)> = arvore
+        .iter()
+        .map(|p| {
+            let (bytes, arquivos) = somas
+                .get(&p.caminho)
+                .copied()
+                .unwrap_or((p.bytes, p.arquivos));
+            (p.caminho.clone(), bytes, arquivos)
+        })
+        .collect();
+
+    lista.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    lista.truncate(quantas);
+
+    println!("Pastas que mais ocupam espaço em {letra}\n");
+    for (i, (caminho, bytes, arquivos)) in lista.iter().enumerate() {
+        println!("  {:>2}. {:>9}  {}", i + 1, format_size(*bytes), caminho);
+        println!("      {arquivos} arquivo(s), contando as subpastas");
+    }
+    println!(
+        "\n  (\"direto\" é só o que está na pasta; aqui as subpastas entram na conta)"
+    );
+    Ok(())
+}
+
+/// Soma a árvore: cada pasta recebe os bytes e a contagem dela **mais** os das
+/// subpastas.
+///
+/// `pastas_do_disco` devolve ordenado por caminho, e ordem alfabética de
+/// caminho garante que a pasta aparece **antes** das filhas. Percorrendo de
+/// trás para frente, cada pasta já está com o total fechado quando chega a vez
+/// de somar na pasta acima — uma passada só, sem recursão e sem consulta ao
+/// banco por pasta.
+fn soma_da_arvore(
+    arvore: &[gl_store::PastaNaArvore],
+) -> std::collections::HashMap<String, (u64, i64)> {
+    let mut somas: std::collections::HashMap<String, (u64, i64)> = arvore
+        .iter()
+        .map(|p| (p.caminho.clone(), (p.bytes, p.arquivos)))
+        .collect();
+
+    for pasta in arvore.iter().rev() {
+        let Some(pai) = pasta_acima(&pasta.caminho) else {
+            continue;
+        };
+        let Some((bytes, arquivos)) = somas.get(&pasta.caminho).copied() else {
+            continue;
+        };
+        if let Some(entrada) = somas.get_mut(&pai) {
+            entrada.0 += bytes;
+            entrada.1 += arquivos;
+        }
+    }
+    somas
+}
+
+/// A pasta imediatamente acima (`C:\a\b` → `C:\a`).
+///
+/// `None` quando o pai seria a raiz do disco (`C:`), que não é pasta.
+fn pasta_acima(caminho: &str) -> Option<String> {
+    let posicao = caminho.rfind('\\')?;
+    if posicao <= 2 {
+        return None;
+    }
+    Some(caminho[..posicao].to_string())
 }
 
 fn buscar(termo: &str) -> Result<()> {
@@ -305,4 +429,66 @@ fn milhar(n: u64) -> String {
 fn abrir_banco() -> Result<gl_store::Db> {
     let caminho = gl_platform::paths::banco().map_err(|e| gl_core::Error::Storage(e.to_string()))?;
     gl_store::Db::abrir_em(&caminho)
+}
+
+#[cfg(test)]
+mod testes {
+    //! Só o que é conta, não o que toca o disco: a soma da árvore e o
+    //! separador de milhar são testáveis sem banco, e são justamente as duas
+    //! coisas em que um erro de um dígito passa despercebido.
+
+    use super::*;
+
+    fn pasta(caminho: &str, bytes: u64, arquivos: i64) -> gl_store::PastaNaArvore {
+        gl_store::PastaNaArvore {
+            caminho: caminho.into(),
+            profundidade: caminho.matches('\\').count() as i64,
+            bytes,
+            arquivos,
+            protegida: false,
+        }
+    }
+
+    #[test]
+    fn arvore_soma_subpastas_de_baixo_para_cima() {
+        // Ordem alfabética de caminho: a pasta sempre antes das filhas.
+        let arvore = vec![
+            pasta(r"C:\Users", 0, 0),
+            pasta(r"C:\Users\Ana", 0, 0),
+            pasta(r"C:\Users\Ana\Doc", 600, 2),
+            pasta(r"C:\Users\Ana\Doc\Sub", 10, 1),
+            pasta(r"C:\Users\Ana\Videos", 3000, 2),
+        ];
+
+        let somas = soma_da_arvore(&arvore);
+
+        let doc = somas.get(r"C:\Users\Ana\Doc").unwrap();
+        assert_eq!((doc.0, doc.1), (610, 3), "600 próprios + 10 da subpasta");
+
+        let users = somas.get(r"C:\Users").unwrap();
+        assert_eq!((users.0, users.1), (3610, 5), "a árvore inteira");
+
+        let videos = somas.get(r"C:\Users\Ana\Videos").unwrap();
+        assert_eq!((videos.0, videos.1), (3000, 2), "sem filhas, valor próprio");
+    }
+
+    #[test]
+    fn arvore_nao_soma_na_raiz_do_disco() {
+        // `C:` não é pasta: nada a somar, e nada de pânico no índice.
+        let arvore = vec![pasta(r"C:\Users", 100, 1)];
+        let somas = soma_da_arvore(&arvore);
+        assert_eq!(somas.get(r"C:\Users").unwrap().0, 100);
+
+        assert_eq!(pasta_acima(r"C:\Users"), None);
+        assert_eq!(pasta_acima(r"C:\Users\Ana").as_deref(), Some(r"C:\Users"));
+    }
+
+    #[test]
+    fn milhar_usa_ponto_e_nao_virgula() {
+        assert_eq!(milhar(0), "0");
+        assert_eq!(milhar(999), "999");
+        assert_eq!(milhar(1_000), "1.000");
+        assert_eq!(milhar(315_648), "315.648");
+        assert_eq!(milhar(47_631), "47.631");
+    }
 }

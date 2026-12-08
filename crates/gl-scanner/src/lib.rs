@@ -207,7 +207,6 @@ impl Leitura {
         let mut progresso = Progresso::default();
         let puladas = Contagem::default();
         let mut relogio = progresso::RelogioDeAviso::novo(self.intervalo_de_aviso);
-        let mut ultima_pasta_avisada = String::new();
 
         // `filter_entry` é obrigatório para o walkdir **não descer** nas pastas
         // barradas (sem ele, os arquivos de C:\Windows seriam somados). Como
@@ -244,8 +243,6 @@ impl Leitura {
             if entrada.file_type().is_dir() {
                 // Pasta barrada já foi podada e contada no `filter_entry`.
                 progresso.pastas += 1;
-                progresso.pasta_atual = caminho.display().to_string();
-                ultima_pasta_avisada = progresso.pasta_atual.clone();
             } else if entrada.file_type().is_file() {
                 let meta = match entrada.metadata() {
                     Ok(m) => m,
@@ -262,13 +259,19 @@ impl Leitura {
                 // chamadas ao sistema que só custavam tempo (~40% da leitura).
                 if let Some(item) = item_de(caminho, &meta) {
                     ao_item(item);
+
+                    // A pasta do andamento é a que está enchendo de arquivos
+                    // de verdade. Antes isto era atualizado ao entrar em cada
+                    // pasta, e o texto acabava parando em caminho de pasta do
+                    // sistema — dando a impressão de que o Guilume tentava
+                    // entrar onde não deve.
+                    if let Some(pai) = caminho.parent() {
+                        progresso.pasta_atual = pai.display().to_string();
+                    }
                 }
             }
 
             if relogio.deve_avisar() {
-                if progresso.pasta_atual.is_empty() {
-                    progresso.pasta_atual = ultima_pasta_avisada.clone();
-                }
                 ao_progredir(&progresso);
             }
         }

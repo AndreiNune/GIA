@@ -20,7 +20,11 @@ pub struct Progresso {
     pub bytes: u64,
     /// Itens que não puderam ser lidos (permissão, arquivo sumiu).
     pub ignorados: u64,
-    /// Pasta sendo lida agora (para a linha de status).
+    /// Pasta de onde saiu o último arquivo lido (para a linha de status).
+    ///
+    /// É sempre uma pasta que **tem arquivo**: mostrar caminho de pasta do
+    /// sistema aqui daria a impressão de que o Guilume está tentando entrar
+    /// onde não deve.
     pub pasta_atual: String,
 }
 

@@ -49,7 +49,7 @@ pub mod assuntos;
 pub mod migracoes;
 pub mod volumes;
 
-pub use arquivos::{ArquivoNovo, PastaGrande};
+pub use arquivos::{ArquivoNovo, PastaGrande, PastaNaArvore};
 use gl_core::Result;
 use rusqlite::Connection;
 use std::path::Path;
@@ -101,6 +101,51 @@ impl Db {
         migracoes::versao(&self.conn)
     }
 
+    /// Quantos arquivos existem no banco, somando todos os discos.
+    pub fn contar_arquivos_total(&self) -> Result<i64> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM arquivos", [], |r| r.get(0))
+            .map_err(erro_banco)
+    }
+
+    /// Devolve ao sistema o espaço que sobrou de exclusões e migrações.
+    ///
+    /// `VACUUM` reescreve o arquivo inteiro: num banco de 136 MB leva alguns
+    /// segundos, e por isso **não** roda a cada abertura. Devolve quantos
+    /// bytes foram liberados (0 quando não havia nada a liberar).
+    ///
+    /// Roda dentro de uma transação própria porque `VACUUM` não pode estar em
+    /// outra. O WAL é desligado antes e religado depois — `VACUUM` em modo WAL
+    /// falha em algumas versões do SQLite.
+    pub fn compactar(&mut self) -> Result<u64> {
+        // Páginas livres no arquivo × tamanho da página = o que o `VACUUM` vai
+        // devolver. É a conta certa em modo WAL, onde o arquivo pode estar com
+        // tamanho diferente do `page_count`.
+        let livres: u64 = self
+            .conn
+            .query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0) as u64;
+        let tamanho_da_pagina: u64 = self
+            .conn
+            .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(4096) as u64;
+        let a_liberar = livres * tamanho_da_pagina;
+
+        if livres == 0 {
+            return Ok(0); // nada a fazer: não paga o custo de reescrever tudo
+        }
+
+        self.conn
+            .pragma_update(None, "journal_mode", "DELETE")
+            .map_err(erro_banco)?;
+        self.conn
+            .execute_batch("VACUUM")
+            .map_err(erro_banco)?;
+        let _ = self.conn.pragma_update(None, "journal_mode", "WAL");
+
+        Ok(a_liberar)
+    }
+
     /// Tamanho do arquivo do banco em bytes (para mostrar em Configurações).
     pub fn tamanho_em_disco(&self) -> u64 {
         self.conn
@@ -138,6 +183,39 @@ mod tests {
         }
         let db = Db::abrir_em(&caminho).unwrap();
         assert_eq!(db.versao_esquema().unwrap(), migracoes::ULTIMA_VERSAO);
+    }
+
+    #[test]
+    fn compactar_devolve_espaco_de_linha_apagada() {
+        // O caso real: o banco cresce com uma leitura grande e depois encolhe
+        // (disco relido, arquivos apagados). O espaço não volta sozinho.
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join("guilume.db");
+        let mut db = Db::abrir_em(&caminho).unwrap();
+
+        db.conn
+            .execute(
+                "INSERT INTO volumes (letra, tipo, filesystem, visto_em)
+                 VALUES ('C:', 'interno', 'NTFS', 0)",
+                [],
+            )
+            .unwrap();
+
+        // Enche e esvazia: sobram páginas livres dentro do arquivo.
+        db.conn
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+                 INSERT INTO arquivos (volume_id, nome, caminho, tipo, tamanho, modificado_em)
+                 SELECT 1, 'a' || i, 'C:\\x\\a' || i, 'outro', 1000, 0 FROM n;",
+            )
+            .unwrap();
+        db.conn.execute("DELETE FROM arquivos", []).unwrap();
+
+        let liberado = db.compactar().unwrap();
+        assert!(liberado > 0, "5000 linhas apagadas deveriam liberar espaço");
+
+        // E continua utilizável depois do VACUUM (o modo WAL foi religado).
+        assert_eq!(db.contar_arquivos_total().unwrap(), 0);
     }
 
     #[test]

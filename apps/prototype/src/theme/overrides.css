@@ -1,0 +1,62 @@
+:root {
+  --link-hover-bg: transparent;
+}
+
+/* Compensações de contraste entre as duas versões */
+
+/* Versão clara: sombras mais suaves em superfícies brancas */
+[data-theme="claro"] .rail__brand {
+  color: #ffffff;
+}
+
+/* Versão escura: texto sobre dourado precisa ser escuro */
+[data-theme="escuro"] .btn--primary,
+[data-theme="escuro"] .badge--solid,
+[data-theme="escuro"] .step[data-state="current"] .step__n,
+[data-theme="escuro"] .check[data-checked="true"],
+[data-theme="escuro"] .switch input:checked + .switch__track::after {
+  color: var(--on-primary);
+}
+
+[data-theme="escuro"] .switch input:checked + .switch__track::after {
+  background: #16130a;
+}
+
+/* Tabela selecionada: barra lateral usa o acento da versão */
+[data-theme="claro"] .table tbody tr[data-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 0 var(--brand-600);
+}
+
+/* Realce de foco consistente */
+[data-theme="claro"] :focus-visible {
+  box-shadow: var(--focus-ring);
+}
+[data-theme="escuro"] :focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* Miniatura: leve elevação ao passar o mouse */
+button:hover > .thumb {
+  border-color: var(--primary-border);
+}
+
+/* Scroll horizontal sem barra visualmente pesada */
+.table-wrap {
+  scrollbar-gutter: stable;
+}
+
+/* Grade de arquivos: alturas consistentes */
+.card:hover .thumb--lg {
+  transform: none;
+}
+
+/* Impressão da prévia (útil para documento) */
+@media print {
+  .rail,
+  .sidebar,
+  .topbar,
+  .statusbar,
+  .preview__foot {
+    display: none !important;
+  }
+}

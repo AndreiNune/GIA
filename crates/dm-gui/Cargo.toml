@@ -1,0 +1,16 @@
+[package]
+name = "dm-gui"
+version = "0.1.0"
+edition = "2021"
+description = "GUI do DiskMind em Rust puro (egui/eframe)"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "diskmind-gui"
+path = "src/main.rs"
+
+[dependencies]
+dm-theme = { path = "../dm-theme" }
+# Versões a confirmar no momento de criar o projeto (§4).
+eframe = { version = "0.30", default-features = false, features = ["default_fonts"] }
+egui = "0.30"

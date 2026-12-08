@@ -1,0 +1,229 @@
+/* ============================================================================
+   DiskMind — design tokens
+   Uma única fonte de verdade para as duas versões da interface:
+   - claro: branco + azul-céu, com transições de tonalidade
+   - escuro: preto + amarelo/dourado
+   Os mesmos nomes de token são usados pelo protótipo web (apps/prototype) e
+   pelo tema egui (crates/dm-theme). Ao mudar uma cor aqui, mude lá também.
+   ========================================================================= */
+
+:root {
+  /* ---- tipografia ---------------------------------------------------- */
+  --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", ui-monospace,
+    Consolas, monospace;
+
+  --fs-2xs: 10.5px;
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-md: 13.5px;
+  --fs-lg: 15px;
+  --fs-xl: 19px;
+  --fs-2xl: 26px;
+  --fs-3xl: 34px;
+
+  --lh-tight: 1.2;
+  --lh-normal: 1.5;
+
+  --ls-label: 0.07em;
+
+  /* ---- espaçamento (escala 4) ---------------------------------------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 40px;
+  --sp-9: 56px;
+
+  /* ---- raios ---------------------------------------------------------- */
+  --r-xs: 5px;
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  /* ---- movimento ------------------------------------------------------ */
+  --ease: cubic-bezier(0.32, 0.72, 0.3, 1);
+  --dur-fast: 110ms;
+  --dur: 180ms;
+  --dur-slow: 320ms;
+
+  /* ---- layout --------------------------------------------------------- */
+  --rail-w: 68px;
+  --sidebar-w: 248px;
+  --topbar-h: 56px;
+  --statusbar-h: 30px;
+}
+
+/* ============================ VERSÃO CLARA ============================== */
+/* Branco + azul-céu. Transições de tonalidade: do azul pálido (superfícies,
+   fundos) ao azul profundo (texto de marca, ações primárias, focos).        */
+
+[data-theme="claro"] {
+  color-scheme: light;
+
+  /* fundos e superfícies */
+  --bg: #eef5fc;
+  --bg-deep: #e2eefb;
+  --surface: #ffffff;
+  --surface-2: #f6fafe;
+  --surface-3: #eaf3fc;
+  --surface-raised: #ffffff;
+
+  /* tinta */
+  --text: #0c2238;
+  --text-soft: #24405c;
+  --text-muted: #5b7793;
+  --text-faint: #8ba4bc;
+  --text-on-primary: #ffffff;
+
+  /* linhas */
+  --border: #d8e7f5;
+  --border-strong: #bcd5ec;
+  --divider: #e6f0fa;
+
+  /* marca: escala azul-céu */
+  --brand-50: #f0f8ff;
+  --brand-100: #dcefff;
+  --brand-200: #b9e0fe;
+  --brand-300: #86cbfb;
+  --brand-400: #4aaef4;
+  --brand-500: #1e90e3;
+  --brand-600: #0d72be;
+  --brand-700: #0a5795;
+  --brand-800: #0b4173;
+  --brand-900: #0d2f52;
+
+  --primary: #1479c9;
+  --primary-hover: #0f66ae;
+  --primary-active: #0b5591;
+  --primary-soft: #e2f1fe;
+  --primary-soft-hover: #d3e9fd;
+  --primary-border: #b6dcfa;
+  --on-primary: #ffffff;
+
+  --brand-gradient: linear-gradient(135deg, #59b6f7 0%, #1a88db 55%, #0a5d9e 100%);
+  --brand-gradient-soft: linear-gradient(135deg, #f2f9ff 0%, #e0f0fe 50%, #cfe7fc 100%);
+  --rail-gradient: linear-gradient(180deg, #f7fbff 0%, #e9f3fc 100%);
+
+  /* estados semânticos */
+  --ok: #12805c;
+  --ok-soft: #e2f7ef;
+  --ok-border: #b3e7d5;
+  --warn: #9a6206;
+  --warn-soft: #fdf3df;
+  --warn-border: #f2ddab;
+  --danger: #c33a3a;
+  --danger-soft: #fdeceb;
+  --danger-border: #f6c9c6;
+  --info: #1479c9;
+  --info-soft: #e6f2fd;
+
+  /* foco */
+  --focus: #2b9af0;
+  --focus-ring: 0 0 0 3px rgba(43, 154, 240, 0.35);
+
+  /* sombras */
+  --shadow-xs: 0 1px 1px rgba(13, 47, 82, 0.05);
+  --shadow-sm: 0 1px 2px rgba(13, 47, 82, 0.07), 0 1px 1px rgba(13, 47, 82, 0.04);
+  --shadow-md: 0 4px 14px rgba(13, 47, 82, 0.09), 0 1px 3px rgba(13, 47, 82, 0.06);
+  --shadow-lg: 0 18px 44px rgba(13, 47, 82, 0.16), 0 4px 12px rgba(13, 47, 82, 0.08);
+  --shadow-rail: 1px 0 0 var(--border);
+
+  /* componentes */
+  --rail-bg: var(--rail-gradient);
+  --card-bg: var(--surface);
+  --hover-bg: #e9f3fd;
+  --active-bg: #dcecfc;
+  --select-bg: #d9ecfd;
+  --table-head-bg: #f2f8fe;
+  --table-row-hover: #f4f9fe;
+  --scroll-thumb: #c3d9ec;
+  --gauge-track: #e3eefa;
+  --overlay: rgba(11, 39, 66, 0.32);
+}
+
+/* ============================ VERSÃO ESCURA ============================= */
+/* Preto + amarelo/dourado. O dourado é reservado para marca, ação primária,
+   foco e dados em destaque — nunca para fundos grandes.                    */
+
+[data-theme="escuro"] {
+  color-scheme: dark;
+
+  --bg: #08080a;
+  --bg-deep: #050506;
+  --surface: #111114;
+  --surface-2: #16161a;
+  --surface-3: #1c1c21;
+  --surface-raised: #1a1a1f;
+
+  --text: #f4f1e9;
+  --text-soft: #ded9cd;
+  --text-muted: #a49d8d;
+  --text-faint: #726c60;
+  --text-on-primary: #16130a;
+
+  --border: #26262d;
+  --border-strong: #34343d;
+  --divider: #1e1e24;
+
+  --brand-50: #1e1a10;
+  --brand-100: #2a2313;
+  --brand-200: #3b3118;
+  --brand-300: #5d4a1c;
+  --brand-400: #8f7021;
+  --brand-500: #c2992c;
+  --brand-600: #dfb43c;
+  --brand-700: #efc554;
+  --brand-800: #f7d97e;
+  --brand-900: #fdefc2;
+
+  --primary: #e8b93f;
+  --primary-hover: #f2c957;
+  --primary-active: #d3a52c;
+  --primary-soft: rgba(232, 185, 63, 0.13);
+  --primary-soft-hover: rgba(232, 185, 63, 0.2);
+  --primary-border: rgba(232, 185, 63, 0.35);
+  --on-primary: #17130a;
+
+  --brand-gradient: linear-gradient(135deg, #fbe08a 0%, #e0b13a 48%, #a97c14 100%);
+  --brand-gradient-soft: linear-gradient(135deg, #1b1810 0%, #17150f 50%, #12100c 100%);
+  --rail-gradient: linear-gradient(180deg, #0d0d10 0%, #08080a 100%);
+
+  --ok: #52c99a;
+  --ok-soft: rgba(82, 201, 154, 0.12);
+  --ok-border: rgba(82, 201, 154, 0.3);
+  --warn: #f0c04b;
+  --warn-soft: rgba(240, 192, 75, 0.12);
+  --warn-border: rgba(240, 192, 75, 0.3);
+  --danger: #f0837a;
+  --danger-soft: rgba(240, 131, 122, 0.12);
+  --danger-border: rgba(240, 131, 122, 0.3);
+  --info: #7dbbf0;
+  --info-soft: rgba(125, 187, 240, 0.12);
+
+  --focus: #f0c04b;
+  --focus-ring: 0 0 0 3px rgba(240, 192, 75, 0.3);
+
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 22px 50px rgba(0, 0, 0, 0.7);
+  --shadow-rail: 1px 0 0 var(--border);
+
+  --rail-bg: var(--rail-gradient);
+  --card-bg: var(--surface);
+  --hover-bg: #1b1b21;
+  --active-bg: #23232a;
+  --select-bg: rgba(232, 185, 63, 0.14);
+  --table-head-bg: #131317;
+  --table-row-hover: #17171c;
+  --scroll-thumb: #34343d;
+  --gauge-track: #23232a;
+  --overlay: rgba(0, 0, 0, 0.6);
+}

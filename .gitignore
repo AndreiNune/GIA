@@ -1,0 +1,33 @@
+# dependências
+node_modules/
+target/
+dist/
+dist-ssr/
+build/
+out/
+
+# cache e temporários
+.vite/
+.cache/
+*.tsbuildinfo
+
+# sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ambiente
+.env
+.env.*
+!.env.example
+
+# editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# dados locais do DiskMind durante o desenvolvimento
+*.db
+*.db-journal
+*.db-wal
+diskmind-data/

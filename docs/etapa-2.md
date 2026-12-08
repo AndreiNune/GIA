@@ -229,3 +229,37 @@ a pasta é podada, ela aparece no resumo e, com
 
 Também tirei a dependência de `sleep` no teste do relógio de aviso quando não
 é necessário (segue um teste com 60 ms, que é o caso real do timestamp).
+
+### Sétima rodada: duas falhas reais no `gl-store`
+
+**1. Busca com espaço não achava nome com hífen**
+
+`buscar("nota fiscal")` devolvia 1 em vez de 2: o nome
+`nota-fiscal-fevereiro.pdf` não contém a sequência "nota fiscal". O teste
+estava certo em esperar 2 — é o comportamento que uma pessoa espera.
+
+Correção: o banco passa a guardar uma coluna **`nome_busca`**, já em
+minúsculas, **sem acento** e com separadores (`-`, `_`, `.`, `,`, `;`, `:`,
+`/`) trocados por espaço. A busca normaliza o termo do mesmo jeito e compara
+com essa coluna.
+
+Isso resolveu dois problemas de uma vez:
+
+* **acento**: o `lower()` do SQLite só mexe em ASCII — "Orçamento" não era
+  encontrado digitando "orcamento". Agora é (teste `busca_ignora_acento`);
+* **separador**: "nota fiscal" encontra `nota-fiscal`, `nota_fiscal` e
+  `nota.fiscal`.
+
+**2. `no such function: reverse`**
+
+A consulta de "pastas que mais ocupam" usava `reverse()` e `instr()` no SQL
+para cortar o caminho no último separador. **`reverse` não existe no SQLite** —
+e eu já tinha marcado essa consulta como "esperteza demais" no item 7 das
+pendências. O compilador não pega erro de SQL; o teste pegou.
+
+Correção: o agrupamento é feito em Rust com `Path::parent()`, que é a operação
+certa para a tarefa. A ordenação tem desempate por caminho, para a lista não
+mudar de ordem entre duas execuções.
+
+Nota para a Etapa 3: essa consulta ainda varre os arquivos do disco. O certo é
+acumular em `pastas.tamanho` durante a leitura — aí a lista sai pronta.

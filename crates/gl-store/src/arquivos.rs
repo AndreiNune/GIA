@@ -54,11 +54,12 @@ impl Db {
             let mut stmt = tx
                 .prepare_cached(
                     "INSERT INTO arquivos
-                        (volume_id, pasta_id, nome, caminho, tipo, tamanho,
+                        (volume_id, pasta_id, nome, nome_busca, caminho, tipo, tamanho,
                          modificado_em, aberto_em, protegido, em_uso, lido_em)
-                     VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, strftime('%s','now'))
+                     VALUES (?1, NULL, ?2, ?9, ?3, ?4, ?5, ?6, ?7, ?8, 0, strftime('%s','now'))
                      ON CONFLICT(volume_id, caminho) DO UPDATE SET
                         nome          = excluded.nome,
+                        nome_busca    = excluded.nome_busca,
                         tipo          = excluded.tipo,
                         tamanho       = excluded.tamanho,
                         modificado_em = excluded.modificado_em,
@@ -81,6 +82,7 @@ impl Db {
                     item.modificado_em,
                     item.aberto_em,
                     protegido as i32,
+                    normalizar(&item.nome),
                 ])
                 .map_err(erro)?;
             }
@@ -163,55 +165,85 @@ impl Db {
 
     /// Pastas que mais ocupam espaço.
     ///
-    /// O agrupamento é pela pasta imediata do arquivo (o texto antes da última
-    /// barra). Para a árvore completa, a Etapa 3 acumula em `pastas.tamanho`.
-    pub fn pastas_que_mais_ocupam(&self, volume_id: i64, limite: usize) -> Result<Vec<PastaGrande>> {
-        // No SQLite não há função "dirname"; o truque é cortar a string no
-        // último separador. `rtrim` não serve porque remove caracteres, então
-        // usamos substr + length.
+    /// A primeira versão disto usava `reverse()`/`instr()` no SQL para cortar o
+    /// caminho no último separador. **`reverse` não existe no SQLite** — e,
+    /// mesmo se existisse, seria esperteza demais para uma consulta que vai ser
+    /// lida por outra pessoa. Aqui o agrupamento é feito em Rust, com
+    /// `Path::parent()`, que é a operação certa para a tarefa.
+    ///
+    /// Para a árvore completa (soma de cada pasta e de todas as subpastas), a
+    /// Etapa 3 acumula em `pastas.tamanho`.
+    pub fn pastas_que_mais_ocupam(
+        &self,
+        volume_id: i64,
+        limite: usize,
+    ) -> Result<Vec<PastaGrande>> {
         let mut stmt = self
             .conn()
             .prepare(
-                "SELECT
-                    substr(caminho, 1,
-                           length(caminho) - length(replace(substr(caminho,
-                               length(caminho) - instr(reverse(caminho), '\\') + 1), '\\', ''))
-                    ) AS pasta,
-                    SUM(tamanho) AS bytes,
-                    COUNT(*) AS arquivos
-                 FROM arquivos
+                "SELECT caminho, tamanho FROM arquivos
                  WHERE volume_id = ?1
-                 GROUP BY pasta
-                 ORDER BY bytes DESC
-                 LIMIT ?2",
+                 ORDER BY tamanho DESC
+                 LIMIT 500000",
             )
             .map_err(erro)?;
 
-        let resultado = stmt.query_map(params![volume_id, limite.min(1_000) as i64], |r| {
-            Ok(PastaGrande {
-                caminho: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                bytes: r.get::<_, i64>(1)? as u64,
-                arquivos: r.get(2)?,
+        let linhas_resultado = stmt
+            .query_map([volume_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
             })
-        })
-        .map_err(erro)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(erro);
-        resultado
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>();
+        let linhas = linhas_resultado.map_err(erro)?;
+
+        let mut por_pasta: std::collections::HashMap<String, (u64, i64)> =
+            std::collections::HashMap::new();
+
+        for (caminho, tamanho) in linhas {
+            let pasta = Path::new(&caminho)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let entrada = por_pasta.entry(pasta).or_insert((0, 0));
+            entrada.0 += tamanho;
+            entrada.1 += 1;
+        }
+
+        let mut lista: Vec<PastaGrande> = por_pasta
+            .into_iter()
+            .map(|(caminho, (bytes, arquivos))| PastaGrande {
+                caminho,
+                bytes,
+                arquivos,
+            })
+            .collect();
+
+        // Maior primeiro; empate pelo caminho, para a lista não dançar entre
+        // duas execuções.
+        lista.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.caminho.cmp(&b.caminho)));
+        lista.truncate(limite.min(1_000));
+        Ok(lista)
     }
 
     /// Busca por parte do nome.
     ///
-    /// A busca é **literal**: `%` e `_` digitados pela pessoa são tratados como
-    /// texto, não como curinga. Quem digita "50%" procura "50%", não "50" e
-    /// qualquer coisa depois.
+    /// Três decisões que valem registro:
+    ///
+    /// * **A busca é literal**: `%` e `_` digitados pela pessoa são tratados
+    ///   como texto, não como curinga. Quem digita "50%" procura "50%".
+    /// * **Acento não importa**: "orcamento" encontra "Orçamento". O `lower()`
+    ///   do SQLite só mexe em ASCII, então a normalização de acentos é feita em
+    ///   Rust (o banco guarda uma coluna `nome_busca` já normalizada).
+    /// * **Hífen não separa palavra**: "nota fiscal" encontra
+    ///   "nota-fiscal-fevereiro" — quem digita com espaço não deve precisar
+    ///   adivinhar o separador que o arquivo usa.
     pub fn buscar(&self, termo: &str, tipo: Option<EntryKind>, limite: usize) -> Result<Vec<FileRecord>> {
         let termo = termo.trim();
         if termo.is_empty() {
             return Ok(Vec::new());
         }
 
-        let padrao = format!("%{}%", escapar_like(&termo.to_lowercase()));
+        let padrao = format!("%{}%", escapar_like(&normalizar(&termo)));
         let limite = limite.min(5_000) as i64;
 
         let sql = match tipo {
@@ -219,14 +251,14 @@ impl Db {
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
                         tamanho, modificado_em, aberto_em, protegido, em_uso
                  FROM arquivos
-                 WHERE lower(nome) LIKE ?1 ESCAPE '\\' AND tipo = ?2
+                 WHERE nome_busca LIKE ?1 ESCAPE '\\' AND tipo = ?2
                  ORDER BY tamanho DESC LIMIT ?3"
             }
             None => {
                 "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
                         tamanho, modificado_em, aberto_em, protegido, em_uso
                  FROM arquivos
-                 WHERE lower(nome) LIKE ?1 ESCAPE '\\'
+                 WHERE nome_busca LIKE ?1 ESCAPE '\\'
                  ORDER BY tamanho DESC LIMIT ?2"
             }
         };
@@ -283,6 +315,33 @@ impl Db {
             .map_err(erro)?;
         Ok(())
     }
+}
+
+/// Minúsculas, sem acento e com separadores de palavra trocados por espaço.
+///
+/// `"Orçamento-2026.pdf"` → `"orcamento 2026.pdf"`, que é o que a busca compara
+/// com `"orcamento"` e com `"orcamento 2026"`. Assim quem digita com espaço
+/// encontra o arquivo que usa hífen, ponto ou sublinhado.
+pub fn normalizar(texto: &str) -> String {
+    let mut saida = String::with_capacity(texto.len());
+
+    for c in texto.to_lowercase().chars() {
+        let trocado = match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            '-' | '_' | '.' | ',' | ';' | ':' | '/' => ' ',
+            outro => outro,
+        };
+        saida.push(trocado);
+    }
+
+    // Espaços repetidos viram um só: "nota   fiscal" busca igual a "nota fiscal".
+    saida.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn escapar_like(texto: &str) -> String {
@@ -473,8 +532,43 @@ mod tests {
         )
         .unwrap();
 
+        // Espaço no nome e hífen no outro: a busca não deve exigir que a
+        // pessoa adivinhe o separador.
         let achados = db.buscar("nota fiscal", None, 10).unwrap();
-        assert_eq!(achados.len(), 2);
+        assert_eq!(achados.len(), 2, "espaço e hífen devem dar no mesmo");
+    }
+
+    #[test]
+    fn busca_ignora_acento() {
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[
+                item("Orçamento 2026.xlsx", 100, "Doc"),
+                item("Ação judicial.pdf", 200, "Doc"),
+                item("relatorio.pdf", 50, "Doc"),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(db.buscar("orcamento", None, 10).unwrap().len(), 1);
+        assert_eq!(db.buscar("ação", None, 10).unwrap().len(), 1);
+        // E o contrário também: quem digita com acento acha sem acento.
+        assert_eq!(db.buscar("ação judicial", None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn busca_nao_liga_para_espacos_repetidos() {
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("nota fiscal.pdf", 10, "Doc")]).unwrap();
+        assert_eq!(db.buscar("nota    fiscal", None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn normalizar_tira_acento_separador_e_caixa() {
+        assert_eq!(normalizar("Orçamento-2026.pdf"), "orcamento 2026.pdf");
+        assert_eq!(normalizar("Nota   FISCAL"), "nota fiscal");
+        assert_eq!(normalizar("Ação_JUDICIAL"), "acao judicial");
     }
 
     #[test]

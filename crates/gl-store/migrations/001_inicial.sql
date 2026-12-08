@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS arquivos (
     volume_id     INTEGER NOT NULL REFERENCES volumes(id) ON DELETE CASCADE,
     pasta_id      INTEGER REFERENCES pastas(id) ON DELETE SET NULL,
     nome          TEXT    NOT NULL,
+    -- Nome em minúsculas e sem acento, preenchido pelo Guilume: é o que a
+    -- busca consulta. O `lower()` do SQLite só mexe em ASCII, então "Orçamento"
+    -- não seria encontrado digitando "orcamento" sem esta coluna.
+    nome_busca    TEXT    NOT NULL DEFAULT '',
     caminho       TEXT    NOT NULL,
     tipo          TEXT    NOT NULL,          -- documento | imagem | video | audio | programa | compactado | outro
     tamanho       INTEGER NOT NULL,
@@ -76,6 +80,7 @@ CREATE TABLE IF NOT EXISTS arquivos (
 
 CREATE INDEX IF NOT EXISTS idx_arquivos_pasta   ON arquivos(pasta_id);
 CREATE INDEX IF NOT EXISTS idx_arquivos_tamanho ON arquivos(tamanho DESC);
+CREATE INDEX IF NOT EXISTS idx_arquivos_busca   ON arquivos(nome_busca);
 CREATE INDEX IF NOT EXISTS idx_arquivos_conteudo ON arquivos(conteudo) WHERE conteudo IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_arquivos_caminho ON arquivos(volume_id, caminho);
 

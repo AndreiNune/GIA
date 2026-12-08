@@ -479,6 +479,69 @@ def verificar_match_exaustivo():
 
 
 
+
+def verificar_duplicados():
+    """Dois `fn` (ou `struct`, `const`...) com o mesmo nome no mesmo modulo.
+
+    Foi o erro real do `nome_da_pasta`: eu escrevi uma funcao nova com nome que
+    ja existia em `gl-cli/src/main.rs`, e o `rustc` respondeu E0428. A checagem
+    de chamadas nao pega — ela junta os nomes num conjunto, entao a duplicata
+    se perde dentro do proprio conjunto.
+
+    O escopo importa: `impl A { fn new() }` e `impl B { fn new() }` sao
+    legitimos. Por isso cada `impl` e um escopo separado, e o modulo e outro.
+    """
+    problemas = []
+    for caminho in arquivos():
+        src = open(caminho, "rb").read()
+        arvore = PARSER.parse(src).root_node
+
+        # escopo -> {nome: primeira linha}
+        escopos = {}
+
+        def varrer(no, escopo):
+            for filho in no.children:
+                if filho.type == "impl_item":
+                    tipo = filho.child_by_field_name("type")
+                    nome_tipo = tipo.text.decode() if tipo is not None else "?"
+                    # `impl Trait for Tipo` tem dois nomes: usa o do tipo.
+                    chave = f"{escopo}::impl {nome_tipo}"
+                    varrer(filho, chave)
+                    continue
+                if filho.type == "mod_item":
+                    nome = filho.child_by_field_name("name")
+                    chave = f"{escopo}::mod {nome.text.decode() if nome is not None else '?'}"
+                    varrer(filho, chave)
+                    continue
+                if filho.type == "trait_item":
+                    nome = filho.child_by_field_name("name")
+                    chave = f"{escopo}::trait {nome.text.decode() if nome is not None else '?'}"
+                    varrer(filho, chave)
+                    continue
+
+                if filho.type in (
+                    "function_item", "struct_item", "const_item", "static_item",
+                    "enum_item", "type_item", "union_item",
+                ):
+                    nome_no = filho.child_by_field_name("name")
+                    if nome_no is None:
+                        continue
+                    nome = nome_no.text.decode()
+                    linha = src[: nome_no.start_byte].decode("utf-8", "replace").count("\n") + 1
+                    visto = escopos.setdefault(escopo, {})
+                    if nome in visto:
+                        problemas.append(
+                            f"{caminho}:{linha}: `{nome}` ja definido na linha"
+                            f" {visto[nome]} (mesmo escopo)"
+                        )
+                    else:
+                        visto[nome] = linha
+                varrer(filho, escopo)
+
+        varrer(arvore, "modulo")
+    return problemas
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -487,6 +550,7 @@ def main():
         ("mutabilidade", verificar_mut()),
         ("ordem de declaracao", verificar_ordem_declaracao()),
         ("match exaustivo", verificar_match_exaustivo()),
+        ("nomes duplicados", verificar_duplicados()),
     ]
     total = 0
     for nome, problemas in grupos:

@@ -702,9 +702,7 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
             // dele, ao lado do banco: o projeto pode não existir na máquina.
             match raiz_do_projeto() {
                 Some(projeto) => projeto.join("apps/prototype/public").join(nome),
-                None => gl_platform::paths::pasta_dados()
-                    .map_err(|e| gl_core::Error::Storage(e.to_string()))?
-                    .join(nome),
+                None => gl_platform::paths::pasta_dados().join(nome),
             }
         }
     };
@@ -784,7 +782,7 @@ fn montar_arvore(letra: &str, dicas: &DicasDeArvore<'_>) -> NoDaArvore {
     // da filha. Isso permite pendurar cada nó no lugar certo numa passada só.
     for pasta in dicas.pastas {
         let no = NoDaArvore {
-            nome: nome_da_pasta(&pasta.caminho, letra),
+            nome: nome_da_pasta(&pasta.caminho).to_string(),
             caminho: pasta.caminho.clone(),
             aqui: pasta.bytes,
             total: pasta.bytes,
@@ -864,20 +862,6 @@ fn caminho_do_pai(caminho: &str, letra: &str) -> String {
         // Pasta direto na raiz (`C:\Users`) tem `C:` como pai.
         None => letra.trim_end_matches('\\').to_string(),
     }
-}
-
-fn nome_da_pasta(caminho: &str, letra: &str) -> String {
-    let sem_raiz = caminho
-        .strip_prefix(letra)
-        .or_else(|| caminho.strip_prefix(&letra.replace('\\', "")))
-        .unwrap_or(caminho);
-    sem_raiz
-        .trim_start_matches('\\')
-        .rsplit('\\')
-        .next()
-        .filter(|n| !n.is_empty())
-        .unwrap_or(caminho)
-        .to_string()
 }
 
 /// Raiz do repositório, quando o comando roda de dentro dele.

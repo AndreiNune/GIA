@@ -1,20 +1,17 @@
 import { useState } from "react";
-import { Card, CardHead, Bar, Alert, TrustPill } from "../components/ui";
+import { Card, CardHead, Bar, Alert } from "../components/ui";
 import { Icon, type IconName } from "../components/Icons";
 import { useStore } from "../lib/store";
 import { volumes } from "../data/mock";
 import { formatBytes, formatDate } from "../lib/format";
 
 const kindIcon = (kind: string): IconName =>
-  kind.includes("SSD")
-    ? "zap"
-    : kind.includes("HD")
-      ? "hard-drive"
-      : kind.includes("Pendrive")
-        ? "drive"
-        : "cloud";
+  kind.includes("SSD") ? "zap" : kind.includes("HD") ? "hard-drive" : kind.includes("Pendrive") ? "drive" : "cloud";
 
-export function Volumes() {
+const nomeAmigavel = (v: (typeof volumes)[number]) =>
+  v.id === "OD" ? "OneDrive" : v.label.replace(/\s*\(.*\)$/, "");
+
+export function Espacos() {
   const { toast, go } = useStore();
   const [selected, setSelected] = useState("C:");
 
@@ -22,11 +19,11 @@ export function Volumes() {
     <div className="view">
       <div className="page-head">
         <div className="page-head__text">
-          <p className="eyebrow">Volumes</p>
-          <h1 className="page-title">Discos, pendrives e nuvem</h1>
+          <p className="eyebrow">Meus espaços</p>
+          <h1 className="page-title">Onde ficam os seus arquivos</h1>
           <p className="page-sub">
-            Cada volume é identificado por um GUID estável — a letra do pendrive muda, o GUID não.
-            Varredura de HD ou disco externo usa 1 thread para não travar o computador.
+            Seus discos, o pendrive e a nuvem, com o quanto ainda cabe em cada um. Você pode procurar
+            arquivos em qualquer espaço — e continua usando o computador enquanto isso.
           </p>
         </div>
         <div className="page-head__actions">
@@ -35,24 +32,24 @@ export function Volumes() {
             onClick={() =>
               toast({
                 tone: "info",
-                title: "Volumes reprocurados",
-                body: "GUID, tipo de unidade, espaço e se é SSD ou HD foram atualizados.",
+                title: "Lista atualizada",
+                body: "Se você conectou um pendrive ou HD agora, ele aparece aqui.",
               })
             }
           >
-            <Icon name="refresh" size={14} /> Reprocurar volumes
+            <Icon name="refresh" size={14} /> Atualizar lista
           </button>
           <button
             className="btn btn--primary"
             onClick={() =>
               toast({
                 tone: "ok",
-                title: "Varredura agendada",
-                body: "Prioridade baixa. Você pode pausar a qualquer momento.",
+                title: "Busca começou",
+                body: "Você pode continuar usando o computador. A busca pausa sozinha se precisar.",
               })
             }
           >
-            <Icon name="scan" size={14} /> Varrer todos
+            <Icon name="scan" size={14} /> Procurar em todos
           </button>
         </div>
       </div>
@@ -76,23 +73,20 @@ export function Volumes() {
                 </span>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="volume__name">
-                    {v.id}
+                    {nomeAmigavel(v)}
                     {isSel && <Icon name="check-circle" size={13} style={{ color: "var(--primary)" }} />}
                   </div>
                   <div className="volume__meta">
-                    <span>{v.label}</span>
+                    <span className="mono">{v.id}</span>
+                    <span>·</span>
+                    <span>{v.kind}</span>
                   </div>
                 </div>
-                {v.id === "OD" ? (
-                  <span className="badge badge--neutral">nuvem</span>
-                ) : (
-                  <span className="badge badge--neutral">{v.fs}</span>
-                )}
               </div>
 
               {v.id === "OD" ? (
                 <div className="small muted" style={{ fontSize: "var(--fs-xs)" }}>
-                  Arquivos só na nuvem não são baixados na varredura.
+                  Arquivos que estão só na nuvem não são baixados durante a busca.
                 </div>
               ) : (
                 <>
@@ -112,21 +106,13 @@ export function Volumes() {
               >
                 <span className="row-gap" style={{ gap: 5 }}>
                   <Icon name="clock" size={11} />
-                  {v.scannedAt ? `Varrido ${formatDate(v.scannedAt, false)}` : "Nunca varrido"}
+                  {v.scannedAt ? `Buscado em ${formatDate(v.scannedAt, false)}` : "Ainda não buscado"}
                 </span>
-                <span className="row-gap" style={{ gap: 5 }}>
-                  {v.incremental ? (
-                    <TrustPill kind="verificado" label="incremental" />
-                  ) : v.scannedAt ? (
-                    <span className="badge badge--neutral">completa</span>
-                  ) : (
-                    <span className="badge badge--warn">pendente</span>
-                  )}
-                </span>
-              </div>
-
-              <div className="tiny faint mono" style={{ textAlign: "left" }}>
-                GUID {v.guid}
+                {v.scannedAt ? (
+                  <span className="badge badge--ok">em dia</span>
+                ) : (
+                  <span className="badge badge--warn">pendente</span>
+                )}
               </div>
             </button>
           );
@@ -136,11 +122,11 @@ export function Volumes() {
       <div className="grid grid--2">
         <Card>
           <CardHead
-            title={`Detalhes do volume ${selected}`}
+            title={`Detalhes de ${selected}`}
             icon="drive"
             actions={
-              <button className="btn btn--sm btn--quiet" onClick={() => go("explorador")}>
-                <Icon name="folder-tree" size={13} /> Explorar
+              <button className="btn btn--sm btn--quiet" onClick={() => go("arquivos")}>
+                <Icon name="folder-tree" size={13} /> Ver arquivos
               </button>
             }
           />
@@ -151,21 +137,19 @@ export function Volumes() {
               return (
                 <div className="stack" style={{ gap: 14 }}>
                   <dl className="meta-list">
-                    <div><dt>Rótulo</dt><dd>{v.label}</dd></div>
-                    <div><dt>Sistema de arquivos</dt><dd>{v.fs}</dd></div>
-                    <div><dt>Tipo de unidade</dt><dd>{v.kind}</dd></div>
-                    <div><dt>GUID do volume</dt><dd className="mono tiny">{v.guid}</dd></div>
+                    <div><dt>Nome</dt><dd>{nomeAmigavel(v)}</dd></div>
+                    <div><dt>Identificação</dt><dd className="mono">{v.id}</dd></div>
+                    <div><dt>Tipo</dt><dd>{v.kind}</dd></div>
                     <div><dt>Capacidade</dt><dd>{formatBytes(v.total, 0)}</dd></div>
-                    <div><dt>Usado</dt><dd>{formatBytes(used, 1)}</dd></div>
+                    <div><dt>Em uso</dt><dd>{formatBytes(used, 1)}</dd></div>
                     <div><dt>Livre</dt><dd>{formatBytes(v.free, 1)}</dd></div>
-                    <div><dt>Última varredura</dt><dd>{formatDate(v.scannedAt)}</dd></div>
-                    <div><dt>Raiz protegida</dt><dd>Sim — raiz de volume nunca entra em plano</dd></div>
+                    <div><dt>Última busca</dt><dd>{formatDate(v.scannedAt)}</dd></div>
                   </dl>
                   <Alert tone="info" icon="lock">
-                    <b>Raízes de volume são pastas protegidas.</b>
+                    <b>Algumas pastas são só para ver.</b>
                     <p>
-                      Planos só atuam dentro de pastas específicas. Windows, Program Files, perfil do
-                      usuário e a pasta do próprio DiskMind também ficam de fora.
+                      Pastas do sistema, a raiz do disco e a pasta do próprio DiskMind aparecem na lista,
+                      mas nunca entram em uma organização.
                     </p>
                   </Alert>
                 </div>
@@ -175,30 +159,30 @@ export function Volumes() {
         </Card>
 
         <Card>
-          <CardHead title="Como a varredura usa o disco" sub="Configuração por tipo de unidade" icon="cpu" />
+          <CardHead title="Como a busca se comporta" sub="Ela nunca atrapalha o seu trabalho" icon="scan" />
           <div className="card__body" style={{ display: "grid", gap: 12 }}>
             {[
               {
-                t: "SSD interno",
-                d: "8 threads, fila limitada, um único gravador no banco",
-                icon: "zap" as IconName,
+                t: "Pode usar o computador",
+                d: "A busca roda em segundo plano e pausa quando a máquina está ocupada.",
+                icon: "monitor" as IconName,
                 tone: "ok" as const,
               },
               {
-                t: "HD ou disco externo",
-                d: "1 thread e prioridade baixa no disco — a máquina continua usável",
+                t: "Discos externos vão com calma",
+                d: "Pendrives e HDs são lidos mais devagar de propósito, para não travar.",
                 icon: "hard-drive" as IconName,
                 tone: "primary" as const,
               },
               {
-                t: "Pastas sem permissão",
-                d: "Registradas como erro e puladas; nunca interrompem a varredura",
+                t: "Pastas sem permissão são puladas",
+                d: "Nada quebra: o DiskMind anota e segue em frente.",
                 icon: "ban" as IconName,
                 tone: "warn" as const,
               },
               {
-                t: "Links e junções",
-                d: "Registrados, mas não seguidos — evita loop e contagem dupla",
+                t: "Atalhos não são seguidos",
+                d: "Isso evita contar o mesmo arquivo duas vezes.",
                 icon: "link" as IconName,
                 tone: "muted" as const,
               },

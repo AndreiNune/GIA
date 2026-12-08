@@ -1,7 +1,10 @@
 # Sistema de design do DiskMind
 
-Duas versões, um vocabulário. Todo componente lê **tokens semânticos**; nenhum
-componente conhece cor literal. Trocar uma cor é mexer em um lugar só.
+Duas versões, um vocabulário — e o usuário pode trocar a cor principal, o tom
+do fundo, os cantos, o tamanho do texto e a cor de cada assunto (ver
+`docs/aparencia.md`). Todo componente lê **tokens semânticos**; nenhum
+componente conhece cor literal. As paletas abaixo são o **ponto de partida**;
+o restante é derivado em tempo de execução.
 
 * Protótipo web: `apps/prototype/src/theme/tokens.css`
 * Tema egui: `crates/dm-theme/src/palette.rs` + `tokens.rs`
@@ -120,7 +123,17 @@ Traço de 1,75 px, grade 24 × 24, `currentColor`. Nomes estáveis
 (`components/Icons.tsx`) quanto no `nav_item` do egui. Na versão escura o
 ícone nunca herda o dourado sem necessidade: só o item ativo fica dourado.
 
-## 7. Selos de confiança
+## 7. Paleta derivada (cor do usuário)
+
+Quando o usuário escolhe uma cor em Aparência, os tokens `--bg`, `--surface*`,
+`--text*`, `--border*`, `--primary*` e `--focus` são recalculados a partir
+dela (mesmo matiz; luminosidade ajustada até o contraste passar). As escalas
+`brand-50…900` acima continuam existindo apenas como referência visual da
+paleta da casa. Implementação: `buildPalette` (protótipo) e
+`tokens_from_accent` (`crates/dm-theme/src/custom.rs`), com testes de
+contraste para seis cores diferentes nos dois modos.
+
+## 8. Selos de confiança
 
 | selo | cor | quando |
 | --- | --- | --- |
@@ -131,7 +144,7 @@ Traço de 1,75 px, grade 24 × 24, `currentColor`. Nomes estáveis
 O selo acompanha o dado, não a tela: se o admin expira, os números voltam a
 mostrar “Estimado” na hora.
 
-## 8. Como manter as duas versões sincronizadas
+## 9. Como manter as duas versões sincronizadas
 
 1. Toda cor nova entra primeiro como token semântico, nunca como literal no
    componente.

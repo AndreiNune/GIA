@@ -2,17 +2,17 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { StoreProvider } from "./lib/store";
+import { AppearanceProvider } from "./lib/appearance";
 import "./theme/global.css";
 import "./theme/overrides.css";
-
-// Aplica a versão salva antes do primeiro paint, para não piscar sem tema.
-const saved = localStorage.getItem("diskmind.theme");
-document.documentElement.dataset.theme = saved === "claro" || saved === "escuro" ? saved : "escuro";
+import "./theme/responsive.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <StoreProvider>
-      <App />
-    </StoreProvider>
+    <AppearanceProvider>
+      <StoreProvider>
+        <App />
+      </StoreProvider>
+    </AppearanceProvider>
   </StrictMode>,
 );

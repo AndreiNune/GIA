@@ -100,16 +100,22 @@ export function Bar({
   value,
   tone,
   size,
+  color,
 }: {
   value: number; // 0..1
   tone?: "muted" | "ok" | "warn" | "danger";
   size?: "lg";
+  /** cor livre (usada pelas cores dos assuntos escolhidas pelo usuário) */
+  color?: string;
 }) {
   return (
     <div className={`bar ${size === "lg" ? "bar--lg" : ""}`}>
       <div
         className={`bar__fill ${tone ? `bar__fill--${tone}` : ""}`}
-        style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }}
+        style={{
+          width: `${Math.max(0, Math.min(1, value)) * 100}%`,
+          ...(color ? { background: color } : null),
+        }}
       />
     </div>
   );

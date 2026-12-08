@@ -2,32 +2,36 @@ import { useState } from "react";
 import { Card, CardHead, Alert, Stepper, Empty } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { useStore } from "../lib/store";
+import { useAppearance } from "../lib/appearance";
+import { categoriasComCor } from "../lib/categorias";
 import { files, type Plan } from "../data/mock";
 import { formatBytes, formatDate } from "../lib/format";
 import { Thumb } from "../components/FileTable";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
-const statusBadge: Record<Plan["status"], { cls: string; label: string }> = {
+const estado: Record<Plan["status"], { cls: string; label: string }> = {
   rascunho: { cls: "badge--neutral", label: "Rascunho" },
-  aguardando: { cls: "badge--warn", label: "Aguardando confirmação" },
-  executado: { cls: "badge--ok", label: "Executado" },
+  aguardando: { cls: "badge--warn", label: "Esperando você" },
+  executado: { cls: "badge--ok", label: "Feito" },
   desfeito: { cls: "badge--neutral", label: "Desfeito" },
   cancelado: { cls: "badge--danger", label: "Cancelado" },
 };
 
-const STEPS = ["Criar plano", "Ver prévia", "Confirmar com token", "Executar", "Registrar"];
+const PASSOS = ["Preparar", "Conferir", "Confirmar", "Fazer", "Guardar no histórico"];
 
-export function Planos() {
+export function Organizar() {
   const { plans, updatePlan, toast, openPreview } = useStore();
+  const { categoryColors } = useAppearance();
   const [activeId, setActiveId] = useState<string>(plans[0]?.id ?? "");
   const [confirming, setConfirming] = useState(false);
   const [secondStep, setSecondStep] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
 
+  const cores = Object.fromEntries(categoriasComCor(categoryColors).map((c) => [c.id, c.color]));
   const plan = plans.find((p) => p.id === activeId) ?? plans[0];
   const items = plan?.items.map((i) => ({ item: i, file: files.find((f) => f.id === i.fileId)! })) ?? [];
 
-  const stepIndex =
+  const step =
     plan?.status === "aguardando"
       ? 1
       : plan?.status === "executado"
@@ -38,20 +42,19 @@ export function Planos() {
             ? 1
             : 0;
 
-  const blocked = items.filter((x) => x.file?.protectedPath || x.file?.openNow);
+  const bloqueados = items.filter((x) => x.file?.protectedPath || x.file?.openNow);
 
-  const execute = () => {
+  const executar = () => {
     if (!plan) return;
     updatePlan(plan.id, {
       status: "executado",
       executedAt: new Date().toISOString(),
       confirmedAt: new Date().toISOString(),
-      token: `tok_${Math.random().toString(16).slice(2, 6)}…${Math.random().toString(16).slice(2, 6)} · gasto`,
     });
     toast({
       tone: "ok",
-      title: "Plano executado",
-      body: `${items.length} itens processados. Todo passo ficou no histórico e pode ser desfeito.`,
+      title: "Feito",
+      body: "Tudo fica guardado no histórico. Se mudar de ideia, use Desfazer.",
     });
     setConfirming(false);
     setSecondStep(false);
@@ -61,31 +64,22 @@ export function Planos() {
     <div className="view">
       <div className="page-head">
         <div className="page-head__text">
-          <p className="eyebrow">Planos e histórico</p>
+          <p className="eyebrow">Organizar</p>
           <h1 className="page-title">Ver antes, decidir depois</h1>
           <p className="page-sub">
-            Fluxo único, sem atalho: criar plano, ver prévia, confirmar com token, executar e
-            registrar. Se o plano mudar, o token deixa de valer.
+            Toda mudança no seu computador passa por aqui: você vê a lista, confirma e só então o
+            DiskMind faz. Se mudar de ideia, dá para desfazer.
           </p>
-        </div>
-        <div className="page-head__actions">
-          <button
-            className="btn btn--quiet"
-            onClick={() => toast({ tone: "info", title: "Histórico exportado", body: "CSV com todos os passos e tokens usados." })}
-          >
-            <Icon name="download" size={14} /> Exportar histórico
-          </button>
         </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: "320px minmax(0, 1fr)" }}>
-        {/* --------------------------- lista de planos --------------------------- */}
         <div className="stack" style={{ gap: "var(--sp-3)" }}>
           <Card>
-            <CardHead title="Planos" sub={`${plans.length} no histórico`} icon="plan" />
+            <CardHead title="Preparados e histórico" sub={`${plans.length} no total`} icon="plan" />
             <div className="list">
               {plans.map((p) => {
-                const st = statusBadge[p.status];
+                const st = estado[p.status];
                 return (
                   <button
                     key={p.id}
@@ -131,11 +125,12 @@ export function Planos() {
                     <div className="list__main">
                       <b>{p.name}</b>
                       <small>
-                        {formatDate(p.createdAt, false)} · {p.items.length} itens · {formatBytes(p.freedOrMoved, 1)}
+                        {formatDate(p.createdAt, false)} · {p.items.length} arquivos ·{" "}
+                        {formatBytes(p.freedOrMoved, 1)}
                       </small>
                     </div>
                     <span className={`badge ${st.cls}`} style={{ fontSize: 9.5 }}>
-                      {p.status === "aguardando" ? "pendente" : st.label}
+                      {st.label}
                     </span>
                   </button>
                 );
@@ -144,15 +139,14 @@ export function Planos() {
           </Card>
 
           <Card>
-            <CardHead title="Regras do fluxo" icon="shield" />
+            <CardHead title="Como funciona" icon="shield" />
             <div className="card__body" style={{ display: "grid", gap: 10 }}>
               {[
-                "A prévia mostra itens, espaço liberado, volumes, conflitos e avisos",
-                "O token vale só para este plano exato",
-                "Cada item é reconferido antes de executar",
-                "Apagar vai para a Lixeira",
-                "Exclusão permanente nunca é oferecida ao agente",
-                "Movimentos podem ser desfeitos pelo histórico",
+                "Você vê a lista antes de qualquer coisa",
+                "Você confirma: nada acontece sem isso",
+                "Arquivos abertos ou protegidos ficam de fora",
+                "O que sai vai para a Lixeira",
+                "Dá para desfazer o que foi movido",
               ].map((t) => (
                 <div key={t} className="row-gap" style={{ gap: 8, alignItems: "flex-start" }}>
                   <Icon name="check" size={12} style={{ color: "var(--ok)", flex: "none", marginTop: 4 }} />
@@ -163,24 +157,26 @@ export function Planos() {
           </Card>
         </div>
 
-        {/* ------------------------------ detalhe ------------------------------- */}
         {!plan ? (
           <Card>
-            <Empty title="Nenhum plano ainda" hint="Selecione itens no explorador ou nos descartáveis e prepare um plano." />
+            <Empty
+              title="Nada preparado ainda"
+              hint="Escolha arquivos em Arquivos ou em Limpeza e prepare uma organização."
+            />
           </Card>
         ) : (
           <div className="stack" style={{ gap: "var(--sp-4)" }}>
             <Card>
               <CardHead
                 title={plan.name}
-                sub={`${plan.id} · criado em ${formatDate(plan.createdAt)} · origem: ${
-                  plan.origin === "humano" ? "você" : "agente de IA (somente proposta)"
+                sub={`${plan.items.length} arquivos · preparado em ${formatDate(plan.createdAt)}${
+                  plan.origin === "agente" ? " · sugerido pelo assistente" : ""
                 }`}
                 icon="plan"
-                actions={<span className={`badge ${statusBadge[plan.status].cls}`}>{statusBadge[plan.status].label}</span>}
+                actions={<span className={`badge ${estado[plan.status].cls}`}>{estado[plan.status].label}</span>}
               />
               <div className="card__body" style={{ display: "grid", gap: "var(--sp-4)" }}>
-                <Stepper steps={STEPS} current={stepIndex} />
+                <Stepper steps={PASSOS} current={step} />
 
                 <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "var(--sp-3)" }}>
                   <div className="card card--flat" style={{ padding: 12 }}>
@@ -190,43 +186,35 @@ export function Planos() {
                     </div>
                   </div>
                   <div className="card card--flat" style={{ padding: 12 }}>
-                    <div className="tiny faint">Itens</div>
-                    <div className="stat__value" style={{ fontSize: "var(--fs-xl)" }}>
-                      {plan.items.length}
-                    </div>
+                    <div className="tiny faint">Arquivos</div>
+                    <div className="stat__value" style={{ fontSize: "var(--fs-xl)" }}>{plan.items.length}</div>
                   </div>
                   <div className="card card--flat" style={{ padding: 12 }}>
-                    <div className="tiny faint">Volumes afetados</div>
+                    <div className="tiny faint">Onde</div>
                     <div className="stat__value" style={{ fontSize: "var(--fs-xl)" }}>
                       <span className="mono">{plan.volumes.join(" ")}</span>
                     </div>
                   </div>
-                  <div className="card card--flat" style={{ padding: 12 }}>
-                    <div className="tiny faint">Token</div>
-                    <div className="small mono" style={{ color: plan.token ? "var(--text)" : "var(--text-faint)" }}>
-                      {plan.token ?? "não emitido"}
-                    </div>
-                  </div>
                 </div>
 
-                {plan.status === "aguardando" && blocked.length > 0 && (
+                {plan.status === "aguardando" && bloqueados.length > 0 && (
                   <Alert tone="warn" icon="alert">
-                    <b>{blocked.length} item(ns) serão pulados na execução.</b>
-                    <p>{blocked.map((b) => b.file.name).join(" · ")} — protegido ou aberto agora.</p>
+                    <b>{bloqueados.length} arquivo(s) vão ficar de fora.</b>
+                    <p>{bloqueados.map((b) => b.file.name).join(" · ")} — está protegido ou aberto agora.</p>
                   </Alert>
                 )}
 
                 {plan.conflicts.length > 0 && (
                   <Alert tone="warn" icon="copy">
-                    <b>Conflito resolvido</b>
+                    <b>Um nome repetido foi resolvido</b>
                     <p>{plan.conflicts[0]}</p>
                   </Alert>
                 )}
 
                 <div>
                   <h3 className="section-title">
-                    Itens do plano
-                    <span className="section-title__hint">clique na miniatura para conferir o conteúdo</span>
+                    O que vai acontecer
+                    <span className="section-title__hint">toque na miniatura para conferir o conteúdo</span>
                   </h3>
                   <div className="table-wrap card card--flat" style={{ overflow: "hidden" }}>
                     <table className="table">
@@ -234,14 +222,14 @@ export function Planos() {
                         <tr>
                           <th style={{ width: 38 }} />
                           <th>Arquivo</th>
-                          <th>Ação</th>
+                          <th>O que acontece</th>
                           <th className="is-num">Tamanho</th>
                           <th>Estado</th>
                         </tr>
                       </thead>
                       <tbody>
                         {items.map(({ item, file }) => {
-                          const skip = file.protectedPath || file.openNow;
+                          const fora = file.protectedPath || file.openNow;
                           return (
                             <tr key={item.fileId}>
                               <td>
@@ -255,20 +243,24 @@ export function Planos() {
                               </td>
                               <td>
                                 <span className={`badge ${item.action === "apagar" ? "badge--danger" : "badge--primary"}`}>
-                                  <Icon name={item.action === "apagar" ? "trash" : "arrow-right"} size={10} />
-                                  {item.action === "apagar" ? "Lixeira" : "mover"}
+                                  <Icon name={item.action === "apagar" ? "trash" : "move"} size={10} />
+                                  {item.action === "apagar" ? "Vai para a Lixeira" : "Vai para outra pasta"}
                                 </span>
                                 {item.target && <div className="tiny faint mono">{item.target}</div>}
+                                <div className="tiny faint" style={{ marginTop: 3 }}>
+                                  <span className="swatch" style={{ background: cores[file.category], display: "inline-block", marginRight: 5 }} />
+                                  {file.category.replace("-", " ")}
+                                </div>
                               </td>
                               <td className="is-num mono">{formatBytes(file.size)}</td>
                               <td>
-                                {skip ? (
+                                {fora ? (
                                   <span className="badge badge--warn">
-                                    <Icon name="ban" size={10} /> pulado
+                                    <Icon name="ban" size={10} /> fica de fora
                                   </span>
                                 ) : plan.status === "executado" ? (
                                   <span className="badge badge--ok">
-                                    <Icon name="check" size={10} /> concluído
+                                    <Icon name="check" size={10} /> feito
                                   </span>
                                 ) : (
                                   <span className="badge badge--neutral">pronto</span>
@@ -285,10 +277,10 @@ export function Planos() {
                 <div className="row-gap" style={{ justifyContent: "space-between", gap: 12 }}>
                   <div className="tiny faint" style={{ maxWidth: "56ch" }}>
                     {plan.status === "aguardando"
-                      ? "Confirmação em duas etapas: o plano acima é a explicação; digitar a palavra e confirmar é a sua autorização."
+                      ? "Você confirma duas vezes: uma para autorizar e outra se o plano for grande. Digitar a palavra é a sua autorização."
                       : plan.status === "executado"
-                        ? "Execução registrada no histórico. Movimentos podem ser desfeitos enquanto os arquivos existirem."
-                        : "Plano encerrado. Nenhuma ação adicional será executada."}
+                        ? "Tudo registrado no histórico. Se mudar de ideia, use Desfazer."
+                        : "Esta organização foi encerrada. Nada mais será feito."}
                   </div>
                   <div className="row-gap">
                     {plan.status === "aguardando" && (
@@ -297,19 +289,19 @@ export function Planos() {
                           className="btn btn--ghost"
                           onClick={() => {
                             updatePlan(plan.id, { status: "cancelado" });
-                            toast({ tone: "info", title: "Plano cancelado", body: "Nenhum arquivo foi tocado." });
+                            toast({ tone: "info", title: "Cancelado", body: "Nenhum arquivo foi tocado." });
                           }}
                         >
-                          Cancelar plano
+                          Cancelar
                         </button>
                         <button className="btn btn--primary" onClick={() => setConfirming(true)}>
-                          <Icon name="key" size={14} /> Confirmar e executar
+                          <Icon name="check" size={14} /> Confirmar e fazer
                         </button>
                       </>
                     )}
                     {plan.status === "executado" && (
                       <button className="btn btn--quiet" onClick={() => setConfirmUndo(true)}>
-                        <Icon name="undo" size={14} /> Desfazer movimentos
+                        <Icon name="undo" size={14} /> Desfazer
                       </button>
                     )}
                   </div>
@@ -318,15 +310,15 @@ export function Planos() {
             </Card>
 
             <Card>
-              <CardHead title="Trilha de auditoria deste plano" sub="Cada passo fica registrado com data, ator e resultado" icon="history" />
+              <CardHead title="Histórico desta organização" icon="history" />
               <div className="card__body">
                 <ol className="stack" style={{ listStyle: "none", padding: 0, margin: 0, gap: 0 }}>
                   {[
-                    { t: "Plano criado", at: plan.createdAt, who: plan.origin === "agente" ? "agente de IA" : "você" },
-                    { t: "Prévia revisada", at: plan.createdAt, who: "você" },
-                    plan.confirmedAt ? { t: "Confirmado com token", at: plan.confirmedAt, who: "você (humano)" } : null,
-                    plan.executedAt ? { t: "Execução concluída", at: plan.executedAt, who: "daemon" } : null,
-                    plan.undoneAt ? { t: "Movimentos desfeitos", at: plan.undoneAt, who: "você" } : null,
+                    { t: "Você preparou a lista", at: plan.createdAt, who: plan.origin === "agente" ? "sugestão do assistente" : "você" },
+                    { t: "Você conferiu os arquivos", at: plan.createdAt, who: "você" },
+                    plan.confirmedAt ? { t: "Você confirmou", at: plan.confirmedAt, who: "você" } : null,
+                    plan.executedAt ? { t: "DiskMind fez a mudança", at: plan.executedAt, who: "DiskMind" } : null,
+                    plan.undoneAt ? { t: "Você desfez", at: plan.undoneAt, who: "você" } : null,
                   ]
                     .filter(Boolean)
                     .map((e, i, arr) => {
@@ -334,16 +326,10 @@ export function Planos() {
                       return (
                         <li key={i} style={{ display: "flex", gap: 12, paddingBottom: i === arr.length - 1 ? 0 : 14 }}>
                           <div style={{ display: "grid", justifyItems: "center", gap: 2, flex: "none" }}>
-                            <span
-                              style={{
-                                width: 9,
-                                height: 9,
-                                borderRadius: 999,
-                                background: "var(--primary)",
-                                marginTop: 5,
-                              }}
-                            />
-                            {i < arr.length - 1 && <span style={{ width: 1, flex: 1, background: "var(--divider)", minHeight: 18 }} />}
+                            <span style={{ width: 9, height: 9, borderRadius: 999, background: "var(--primary)", marginTop: 5 }} />
+                            {i < arr.length - 1 && (
+                              <span style={{ width: 1, flex: 1, background: "var(--divider)", minHeight: 18 }} />
+                            )}
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="small" style={{ fontWeight: 600 }}>{ev.t}</div>
@@ -360,7 +346,7 @@ export function Planos() {
 
             {plan.warnings.length > 0 && (
               <Alert tone="info" icon="info">
-                <b>Avisos registrados</b>
+                <b>Anotado</b>
                 <p>{plan.warnings.join(" · ")}</p>
               </Alert>
             )}
@@ -368,64 +354,62 @@ export function Planos() {
         )}
       </div>
 
-      {confirming && plan && (
-        <>
-          {!secondStep ? (
-            <ConfirmDialog
-              tone="danger"
-              icon="key"
-              title="Confirmar o plano e executar?"
-              subtitle="Esta é a etapa de autorização. O token vale apenas para este plano exato — se algo mudar, ele deixa de valer."
-              confirmLabel={plan.secondConfirm ? "Continuar (plano grande)" : "Autorizar execução"}
-              confirmWord="CONFIRMAR"
-              bullets={[
-                `${items.length} itens · ${formatBytes(plan.freedOrMoved)} em ${plan.volumes.join(", ")}`,
-                "Itens vão para a Lixeira, não são excluídos permanentemente.",
-                "Itens alterados desde a varredura serão pulados.",
-                plan.origin === "agente"
-                  ? "Atenção: planos propostos pelo agente nunca se confirmam sozinhos."
-                  : "A execução pode ser desfeita pelo histórico, quando aplicável.",
-              ]}
-              onCancel={() => setConfirming(false)}
-              onConfirm={() => (plan.secondConfirm ? setSecondStep(true) : execute())}
-            />
-          ) : (
-            <ConfirmDialog
-              tone="danger"
-              icon="shield-alert"
-              title="Segunda confirmação — plano grande"
-              subtitle={`Este plano libera ${formatBytes(plan.freedOrMoved)} em ${plan.items.length} itens. Planos grandes pedem uma confirmação extra.`}
-              confirmLabel="Executar agora"
-              confirmWord="EXECUTAR"
-              bullets={[
-                "A segunda confirmação não pode ser pulada nem automatizada.",
-                "O agente de IA não tem acesso a esta etapa.",
-                "Ter permissão de admin não relaxa nenhuma regra.",
-              ]}
-              onCancel={() => setSecondStep(false)}
-              onConfirm={execute}
-            />
-          )}
-        </>
+      {confirming && plan && !secondStep && (
+        <ConfirmDialog
+          tone="danger"
+          icon="check"
+          title="Confirmar esta organização?"
+          subtitle="Esta é a sua autorização. Se algo mudar até a hora de fazer, o DiskMind deixa o arquivo de fora."
+          confirmLabel={plan.secondConfirm ? "Continuar" : "Confirmar agora"}
+          confirmWord="CONFIRMAR"
+          bullets={[
+            `${items.length} arquivos · ${formatBytes(plan.freedOrMoved)}`,
+            "Os arquivos vão para a Lixeira, não são apagados de vez.",
+            "Arquivos que mudaram depois da busca ficam de fora.",
+            plan.origin === "agente"
+              ? "Sugestões do assistente nunca se confirmam sozinhas."
+              : "Você pode desfazer depois pelo histórico.",
+          ]}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => (plan.secondConfirm ? setSecondStep(true) : executar())}
+        />
+      )}
+
+      {confirming && plan && secondStep && (
+        <ConfirmDialog
+          tone="danger"
+          icon="shield-alert"
+          title="Só mais uma confirmação"
+          subtitle={`Esta organização mexe em ${formatBytes(plan.freedOrMoved)} de uma vez. Por isso o DiskMind confere com você mais uma vez.`}
+          confirmLabel="Fazer agora"
+          confirmWord="CONFIRMAR"
+          bullets={[
+            "Planos grandes sempre pedem esta segunda confirmação.",
+            "Só você pode autorizar — nem o assistente consegue.",
+            "Se algum arquivo estiver aberto, ele fica de fora.",
+          ]}
+          onCancel={() => setSecondStep(false)}
+          onConfirm={executar}
+        />
       )}
 
       {confirmUndo && plan && (
         <ConfirmDialog
           tone="primary"
           icon="undo"
-          title="Desfazer este plano?"
-          subtitle="O histórico reverte o que for possível. Itens que deixaram de existir são apenas relatados."
+          title="Desfazer esta organização?"
+          subtitle="O DiskMind volta atrás no que for possível e conta o que não deu."
           confirmLabel="Desfazer"
           bullets={[
-            "Arquivos na Lixeira são restaurados para o caminho original.",
-            "Movimentos são revertidos; conflitos aparecem no relatório.",
-            "O desfazer também fica no histórico de auditoria.",
+            "Arquivos na Lixeira voltam para o lugar de antes.",
+            "Mudanças de pasta são desfeitas; nomes repetidos aparecem no resumo.",
+            "O desfazer também fica no histórico.",
           ]}
           onCancel={() => setConfirmUndo(false)}
           onConfirm={() => {
             updatePlan(plan.id, { status: "desfeito", undoneAt: new Date().toISOString() });
             setConfirmUndo(false);
-            toast({ tone: "ok", title: "Plano desfeito", body: "O histórico registrou a reversão." });
+            toast({ tone: "ok", title: "Desfeito", body: "Seus arquivos voltaram para o lugar de antes." });
           }}
         />
       )}

@@ -101,11 +101,14 @@ export function FileTable({
   columns = ["preview", "name", "size", "category", "modified", "lastUse"],
   selectable = true,
   score = false,
+  colors,
 }: {
   items: FileEntry[];
   columns?: Column[];
   selectable?: boolean;
   score?: boolean;
+  /** cores dos assuntos escolhidas pelo usuário */
+  colors?: Record<string, string>;
 }) {
   const { openPreview, selected, toggleSelected, selectMany } = useStore();
   const allOn = items.length > 0 && items.every((i) => selected.has(i.id));
@@ -194,7 +197,15 @@ export function FileTable({
                 )}
                 {columns.includes("category") && (
                   <td>
-                    <span className="badge badge--neutral" style={{ textTransform: "capitalize" }}>
+                    <span
+                      className="badge"
+                      style={{
+                        textTransform: "capitalize",
+                        borderColor: "transparent",
+                        background: colors?.[f.category] ? `${colors[f.category]}1f` : "var(--surface-3)",
+                        color: colors?.[f.category] ?? "var(--text-muted)",
+                      }}
+                    >
                       {f.category.replace("-", " ")}
                     </span>
                   </td>

@@ -79,7 +79,19 @@ export type IconName =
   | "monitor"
   | "hard-drive"
   | "square-stack"
-  | "minus";
+  | "minus"
+  | "gamepad"
+  | "briefcase"
+  | "camera"
+  | "book"
+  | "users"
+  | "heart"
+  | "box"
+  | "paint"
+  | "sun-moon"
+  | "help-circle"
+  | "list-checks"
+  | "move";
 
 const paths: Record<IconName, JSX.Element> = {
   gauge: (
@@ -458,6 +470,83 @@ const paths: Record<IconName, JSX.Element> = {
     <>
       <rect width="20" height="14" x="2" y="3" rx="2" />
       <path d="M8 21h8M12 17v4" />
+    </>
+  ),
+  gamepad: (
+    <>
+      <line x1="6" x2="10" y1="12" y2="12" />
+      <line x1="8" x2="8" y1="10" y2="14" />
+      <line x1="15" x2="15.01" y1="13" y2="13" />
+      <line x1="18" x2="18.01" y1="11" y2="11" />
+      <rect width="20" height="12" x="2" y="6" rx="4" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect width="20" height="14" x="2" y="7" rx="2" />
+      <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
+      <path d="M2 12h20" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+      <circle cx="12" cy="13" r="3" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+    </>
+  ),
+  users: (
+    <>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11" />
+    </>
+  ),
+  heart: (
+    <path d="M20.8 5.6a5.5 5.5 0 0 0-7.8 0L12 6.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 22l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />
+  ),
+  box: (
+    <>
+      <path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.73l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8Z" />
+      <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
+    </>
+  ),
+  paint: (
+    <>
+      <path d="M2 12a10 10 0 1 1 20 0c0 2-1.5 3-3 3h-2a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.2 0 .8-.7 1.5-1.5 1.5A10 10 0 0 1 2 12Z" />
+      <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+      <circle cx="11" cy="7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="16" cy="9" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "sun-moon": (
+    <>
+      <path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" />
+      <path d="M22 3.5a5 5 0 0 1-6 6" />
+    </>
+  ),
+  "help-circle": (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.1 9a3 3 0 1 1 4.3 2.7c-.8.5-1.4 1.2-1.4 2.3M12 17h.01" />
+    </>
+  ),
+  "list-checks": (
+    <>
+      <path d="m3 7 2 2 4-4M3 17l2 2 4-4" />
+      <path d="M13 6h8M13 12h8M13 18h8" />
+    </>
+  ),
+  move: (
+    <>
+      <path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3" />
+      <path d="M2 12h20M12 2v20" />
     </>
   ),
   "square-stack": (

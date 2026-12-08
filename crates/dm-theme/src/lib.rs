@@ -19,10 +19,12 @@
 //! * foco sempre visível (anel de 3 px);
 //! * selos de confiança têm cor fixa: verde = verificado, âmbar = estimado.
 
+pub mod custom;
 pub mod palette;
 pub mod tokens;
 pub mod widgets;
 
+pub use custom::{tokens_from_accent, Accent, CategoryColor, Look};
 pub use palette::rgb;
 pub use tokens::Tokens;
 
@@ -55,10 +57,19 @@ impl ThemeMode {
 }
 
 /// Tokens resolvidos para o modo atual + aplicação no `egui::Context`.
+///
+/// Duas formas de usar:
+/// * [`Theme::new`] — paleta da casa (azul-céu no claro, dourado no escuro);
+/// * [`Theme::with_accent`] — a cor escolhida pelo usuário, com a paleta
+///   derivada automaticamente e legível em qualquer matiz.
 #[derive(Clone, Debug)]
 pub struct Theme {
     mode: ThemeMode,
     tokens: Tokens,
+    /// cor escolhida pelo usuário para o modo atual
+    accent: Option<Accent>,
+    /// ajustes finos da tela de Aparência
+    look: Look,
     /// Escala de fonte da interface (acessibilidade).
     pub font_scale: f32,
 }
@@ -74,7 +85,48 @@ impl Theme {
         Self {
             mode,
             tokens: Tokens::from_mode(mode),
+            accent: None,
+            look: Look::default(),
             font_scale: 1.0,
+        }
+    }
+
+    /// Tema com a cor escolhida pelo usuário (tela Aparência).
+    pub fn with_accent(mode: ThemeMode, accent: Accent, look: Look) -> Self {
+        Self {
+            tokens: tokens_from_accent(mode == ThemeMode::Escuro, accent, look),
+            mode,
+            accent: Some(accent),
+            look,
+            font_scale: look.text_scale / 100.0,
+        }
+    }
+
+    pub fn accent(&self) -> Option<Accent> {
+        self.accent
+    }
+
+    pub fn look(&self) -> Look {
+        self.look
+    }
+
+    /// Define a cor do usuário e reconstrói a paleta.
+    pub fn set_accent(&mut self, accent: Accent) {
+        self.accent = Some(accent);
+        self.tokens = tokens_from_accent(self.mode == ThemeMode::Escuro, accent, self.look);
+    }
+
+    /// Volta à paleta da casa.
+    pub fn clear_accent(&mut self) {
+        self.accent = None;
+        self.tokens = Tokens::from_mode(self.mode);
+    }
+
+    pub fn set_look(&mut self, look: Look) {
+        self.look = look;
+        self.font_scale = look.text_scale / 100.0;
+        if let Some(a) = self.accent {
+            self.tokens = tokens_from_accent(self.mode == ThemeMode::Escuro, a, look);
         }
     }
 
@@ -88,7 +140,10 @@ impl Theme {
 
     pub fn set_mode(&mut self, mode: ThemeMode) {
         self.mode = mode;
-        self.tokens = Tokens::from_mode(mode);
+        self.tokens = match self.accent {
+            Some(a) => tokens_from_accent(mode == ThemeMode::Escuro, a, self.look),
+            None => Tokens::from_mode(mode),
+        };
     }
 
     pub fn toggle(&mut self) {

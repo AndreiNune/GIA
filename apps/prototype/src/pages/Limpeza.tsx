@@ -3,13 +3,27 @@ import { Card, CardHead, Bar, Alert, Empty } from "../components/ui";
 import { Icon } from "../components/Icons";
 import { FileTable } from "../components/FileTable";
 import { useStore } from "../lib/store";
+import { useAppearance } from "../lib/appearance";
+import { categoriasComCor } from "../lib/categorias";
 import { disposableReasons, files } from "../data/mock";
 import { formatBytes, formatNumber } from "../lib/format";
 
-export function Descartaveis() {
+/** Motivos em linguagem de uso, sem termos técnicos. */
+const MOTIVOS: Record<string, { label: string; hint: string }> = {
+  dup: { label: "Cópias repetidas", hint: "conteúdo idêntico" },
+  stale: { label: "Sem uso há mais de 2 anos", hint: "estimativa pelo tempo" },
+  installers: { label: "Sobras de instalação", hint: "o programa já está em versão nova" },
+  rebuild: { label: "Pastas que se recriam", hint: "baixadas de novo quando precisar" },
+  downloads: { label: "Downloads esquecidos", hint: "baixados e nunca reabertos" },
+};
+
+export function Limpeza() {
   const { selected, clearSelected, addPlan, go, toast, deferred } = useStore();
+  const { categoryColors } = useAppearance();
   const [reason, setReason] = useState<string | null>(null);
   const [minScore, setMinScore] = useState(0);
+
+  const cores = Object.fromEntries(categoriasComCor(categoryColors).map((c) => [c.id, c.color]));
 
   const candidates = useMemo(
     () =>
@@ -28,63 +42,62 @@ export function Descartaveis() {
     if (usable.length === 0) {
       toast({
         tone: "warn",
-        title: "Nenhum item pode entrar no plano",
-        body: "Itens protegidos ou abertos por um programa são sempre pulados.",
+        title: "Nada pode entrar agora",
+        body: "Os arquivos escolhidos estão protegidos ou abertos em outro programa.",
       });
       return;
     }
     addPlan({
-      name: `Limpeza — ${usable.length} ${usable.length === 1 ? "item" : "itens"}`,
+      name: `Limpeza — ${usable.length} ${usable.length === 1 ? "arquivo" : "arquivos"}`,
       status: "aguardando",
       items: usable.map((f) => ({ fileId: f.id, action: "apagar" as const })),
       freedOrMoved: usable.reduce((s, f) => s + f.size, 0),
       volumes: [...new Set(usable.map((f) => f.volume))],
       conflicts: [],
-      warnings: [
-        `${usable.length} itens vão para a Lixeira; exclusão permanente exige confirmação separada.`,
-      ],
+      warnings: ["Os arquivos vão para a Lixeira. Você confirma antes de qualquer coisa."],
       origin: "humano" as const,
       secondConfirm: usable.reduce((s, f) => s + f.size, 0) > 5_000_000_000,
     });
     clearSelected();
-    toast({
-      tone: "ok",
-      title: "Plano preparado",
-      body: "Nada foi apagado. Revise a prévia e confirme para executar.",
-    });
-    go("planos");
+    toast({ tone: "ok", title: "Preparado", body: "Nada foi apagado. Veja a lista e confirme." });
+    go("organizar");
   };
 
   return (
     <div className="view">
       <div className="page-head">
         <div className="page-head__text">
-          <p className="eyebrow">Descartáveis</p>
+          <p className="eyebrow">Limpeza</p>
           <h1 className="page-title">O que provavelmente pode sair</h1>
           <p className="page-sub">
-            Cada sugestão traz o motivo por extenso. O DiskMind nunca marca nada sozinho — esta lista
-            é uma proposta, e só vira ação quando você prepara um plano e confirma.
+            Cada sugestão vem com o motivo escrito. O DiskMind não decide por você: ele mostra, você
+            confere e confirma.
           </p>
         </div>
         <div className="page-head__actions">
-          <button className="btn btn--quiet" onClick={() => toast({ tone: "info", title: "Análise recalculada", body: "Duplicatas comparadas por BLAKE3 sob demanda." })}>
-            <Icon name="refresh" size={14} /> Recalcular
+          <button
+            className="btn btn--quiet"
+            onClick={() =>
+              toast({ tone: "info", title: "Sugestões atualizadas", body: "As cópias repetidas foram conferidas pelo conteúdo." })
+            }
+          >
+            <Icon name="refresh" size={14} /> Atualizar sugestões
           </button>
           <button className="btn btn--primary" disabled={selected.size === 0} onClick={preparePlan}>
-            <Icon name="plan" size={14} /> Preparar plano ({selected.size})
+            <Icon name="plan" size={14} /> Preparar limpeza ({selected.size})
           </button>
         </div>
       </div>
 
-      <Alert tone="warn" icon="shield-alert">
-        <b>Nada aqui está apagado.</b> Estas são sugestões com pontuação e motivo. Um plano só
-        executa depois de prévia e confirmação com token — e itens abertos, alterados ou em pasta
-        protegida são pulados na hora de executar.
+      <Alert tone="warn" icon="shield">
+        <b>Nada aqui está apagado.</b> Estas são sugestões. Uma limpeza só acontece depois que você vê
+        a lista e confirma — e os arquivos sempre vão para a Lixeira.
       </Alert>
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(206px, 1fr))" }}>
         {disposableReasons.map((r) => {
           const on = reason === r.id;
+          const m = MOTIVOS[r.id] ?? { label: r.label, hint: r.hint };
           return (
             <button
               key={r.id}
@@ -101,9 +114,9 @@ export function Descartaveis() {
               }}
             >
               <div className="row-gap" style={{ justifyContent: "space-between" }}>
-                <b className="small">{r.label}</b>
+                <b className="small">{m.label}</b>
                 <span className={`badge ${r.confidence === "verificado" ? "badge--ok" : "badge--warn"}`}>
-                  {r.confidence}
+                  {r.confidence === "verificado" ? "confirmado" : "estimado"}
                 </span>
               </div>
               <div className="small mono" style={{ color: "var(--text)" }}>
@@ -112,7 +125,7 @@ export function Descartaveis() {
               <Bar value={r.size / disposableReasons[1].size} tone={on ? undefined : "muted"} />
               <div className="row-gap" style={{ justifyContent: "space-between" }}>
                 <span className="tiny faint">{formatNumber(r.count)} arquivos</span>
-                <span className="tiny faint">{r.hint}</span>
+                <span className="tiny faint">{m.hint}</span>
               </div>
             </button>
           );
@@ -121,12 +134,12 @@ export function Descartaveis() {
 
       <Card>
         <CardHead
-          title="Candidatos"
-          sub={`${candidates.length} itens · ${formatBytes(totalCandidate)} · ordenados por pontuação de descarte`}
+          title="Sugestões"
+          sub={`${candidates.length} arquivos · ${formatBytes(totalCandidate)} · os mais evidentes primeiro`}
           icon="trash"
           actions={
             <div className="row-gap" style={{ gap: 8 }}>
-              <span className="tiny faint">Pontuação mínima</span>
+              <span className="tiny faint">Mostrar a partir de</span>
               <input
                 type="range"
                 min={0}
@@ -144,30 +157,34 @@ export function Descartaveis() {
           <Empty
             icon="check-circle"
             title="Nada para sugerir com esses filtros"
-            hint="Aumente o limite, limpe o filtro de motivo ou recalcule a análise de duplicatas."
+            hint="Diminua o limite ou toque em Atualizar sugestões."
           />
         ) : (
-          <FileTable items={candidates} columns={["preview", "name", "size", "category", "lastUse"]} score />
+          <FileTable
+            items={candidates}
+            columns={["preview", "name", "size", "category", "lastUse"]}
+            score
+            colors={cores}
+          />
         )}
       </Card>
 
       <div className="grid grid--2">
         <Card>
-          <CardHead title="Como a pontuação é calculada" icon="sparkles" />
-          <div className="card__body" style={{ display: "grid", gap: 12 }}>
+          <CardHead title="Como o DiskMind escolhe o que sugerir" icon="sparkles" />
+          <div className="card__body" style={{ display: "grid", gap: 14 }}>
             {[
-              { t: "Duplicata", d: "Hash BLAKE3 idêntico vale mais que hash parcial", w: 0.4 },
-              { t: "Tempo parado", d: "Estimativa composta de último uso", w: 0.3 },
-              { t: "Tamanho", d: "Quanto maior, mais pesa na pontuação", w: 0.2 },
-              { t: "Tipo", d: "Instalador, cache e temporário pesam mais", w: 0.1 },
+              { t: "É uma cópia?", d: "Arquivos com o mesmo conteúdo pesam mais na sugestão." },
+              { t: "Está parado há muito tempo?", d: "O tempo sem uso é uma estimativa." },
+              { t: "É grande?", d: "Quanto mais espaço libera, mais aparece." },
+              { t: "Que tipo é?", d: "Sobras de instalação e pastas que se recriam pesam mais." },
             ].map((x) => (
-              <div key={x.t} style={{ display: "grid", gap: 5 }}>
-                <div className="row-gap" style={{ justifyContent: "space-between" }}>
-                  <span className="small" style={{ fontWeight: 600 }}>{x.t}</span>
-                  <span className="tiny mono faint">peso {Math.round(x.w * 100)}%</span>
+              <div key={x.t} className="row-gap" style={{ alignItems: "flex-start", gap: 9 }}>
+                <Icon name="check" size={12} style={{ color: "var(--primary)", flex: "none", marginTop: 4 }} />
+                <div>
+                  <div className="small" style={{ fontWeight: 600 }}>{x.t}</div>
+                  <div className="tiny muted">{x.d}</div>
                 </div>
-                <Bar value={x.w * 2.5} tone="muted" />
-                <span className="tiny faint">{x.d}</span>
               </div>
             ))}
           </div>
@@ -178,12 +195,12 @@ export function Descartaveis() {
           <div className="card__body">
             <ul className="stack" style={{ listStyle: "none", padding: 0, margin: 0, gap: 10 }}>
               {[
-                "Windows, Program Files e pastas do sistema",
-                "Raiz de qualquer volume",
-                "Perfil do usuário inteiro",
+                "Pastas do sistema e Programas",
+                "A raiz de qualquer disco",
+                "Sua pasta de usuário inteira",
                 "A pasta do próprio DiskMind",
-                "Arquivo aberto por um programa agora",
-                "Item alterado desde a varredura (é pulado na execução)",
+                "Arquivo aberto em outro programa agora",
+                "Arquivo que mudou depois da busca",
               ].map((t) => (
                 <li key={t} className="row-gap" style={{ gap: 9, alignItems: "flex-start" }}>
                   <Icon name="ban" size={13} style={{ color: "var(--danger)", flex: "none", marginTop: 3 }} />

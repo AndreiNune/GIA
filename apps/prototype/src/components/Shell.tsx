@@ -1,105 +1,56 @@
 import type { ReactNode } from "react";
-import { Icon, type IconName } from "./Icons";
-import { useStore, type RouteId } from "../lib/store";
-import { Bar, TrustPill } from "./ui";
-import { volumes, files } from "../data/mock";
+import { useState } from "react";
+import { Icon } from "./Icons";
+import { useStore } from "../lib/store";
+import { useAppearance } from "../lib/appearance";
+import { MODULES, type ModuleId } from "../data/modules";
+import { categories, volumes, files } from "../data/mock";
 import { formatBytes } from "../lib/format";
+import { Bar, Ring } from "./ui";
 
-interface NavDef {
-  id: RouteId;
-  label: string;
-  icon: IconName;
-  group: "principal" | "seguranca" | "sistema";
-  count?: number;
-  hint: string;
-  danger?: boolean;
-}
-
-const NAV: NavDef[] = [
-  { id: "painel", label: "Painel", icon: "gauge", group: "principal", hint: "Visão geral do disco" },
-  { id: "volumes", label: "Volumes", icon: "drive", group: "principal", count: 4, hint: "Discos, pendrives e nuvem" },
-  {
-    id: "explorador",
-    label: "Explorador",
-    icon: "folder-tree",
-    group: "principal",
-    count: files.length,
-    hint: "Árvore, arquivos e prévia",
-  },
-  { id: "categorias", label: "Categorias", icon: "tags", group: "principal", count: 10, hint: "Agrupamento e regras" },
-  {
-    id: "descartaveis",
-    label: "Descartáveis",
-    icon: "trash",
-    group: "principal",
-    count: 5,
-    hint: "Sugestões com motivo",
-    danger: true,
-  },
-  { id: "planos", label: "Planos e histórico", icon: "plan", group: "seguranca", count: 1, hint: "Plano → prévia → confirmação" },
-  { id: "permissoes", label: "Permissões", icon: "shield", group: "seguranca", hint: "Admin sob demanda e auditoria" },
-  { id: "config", label: "Configurações", icon: "settings", group: "sistema", hint: "Aparência, varredura, agente" },
-  { id: "design", label: "Sistema de design", icon: "palette", group: "sistema", hint: "Tokens das duas versões" },
+const GROUPS: { label: string; ids: ModuleId[] }[] = [
+  { label: "Conhecer", ids: ["visao", "espacos", "arquivos", "assuntos"] },
+  { label: "Cuidar", ids: ["limpeza", "organizar"] },
+  { label: "Seu DiskMind", ids: ["aparencia", "permissao", "ajuda", "config"] },
 ];
 
-const GROUP_LABEL: Record<NavDef["group"], string> = {
-  principal: "Organizar",
-  seguranca: "Proteger",
-  sistema: "Sistema",
-};
-
-/** Itens do rail: atalhos primários + tema e usuário no pé. */
-const RAIL: RouteId[] = ["painel", "explorador", "categorias", "descartaveis", "planos", "permissoes"];
+const RAIL: ModuleId[] = ["visao", "arquivos", "assuntos", "limpeza", "organizar", "ajuda"];
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { route, go, theme, toggleTheme, plans } = useStore();
+  const { route, go, plans, visibleModules, openPreview } = useStore();
+  const { mode, toggleMode } = useAppearance();
+  const [collapsed, setCollapsed] = useState(false);
 
-  const pendingPlans = plans.filter((p) => p.status === "aguardando").length;
-
-  const cVolume = volumes[0];
-  const usedPct = 1 - cVolume.free / cVolume.total;
+  const pending = plans.filter((p) => p.status === "aguardando").length;
+  const current = MODULES.find((m) => m.id === route);
+  const c = volumes[0];
+  const usedPct = 1 - c.free / c.total;
+  const recent = files
+    .filter((f) => !f.protectedPath)
+    .slice(0, 3);
 
   return (
-    <div className="app">
-      {/* ------------------------------- rail ------------------------------ */}
-      <nav className="rail" aria-label="Atalhos principais">
-        <div className="rail__brand" title="DiskMind">
+    <div className={`app ${collapsed ? "app--collapsed" : ""}`}>
+      {/* --------------------------------- rail -------------------------------- */}
+      <nav className="rail" aria-label="Atalhos">
+        <button className="rail__brand" onClick={() => go("visao")} title="DiskMind" aria-label="Ir para a visão geral">
           <Mark size={22} />
-        </div>
+        </button>
 
-        {RAIL.map((id) => {
-          const item = NAV.find((n) => n.id === id)!;
-          const badge = id === "planos" ? pendingPlans : undefined;
+        {RAIL.filter((id) => visibleModules[id] ?? true).map((id) => {
+          const m = MODULES.find((x) => x.id === id)!;
           return (
             <button
               key={id}
               className="rail__btn"
               aria-current={route === id ? "page" : undefined}
-              data-tip={item.label}
+              data-tip={m.label}
               onClick={() => go(id)}
             >
-              <Icon name={item.icon} size={19} />
-              {badge ? (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 5,
-                    right: 6,
-                    minWidth: 14,
-                    height: 14,
-                    borderRadius: 999,
-                    background: "var(--primary)",
-                    color: "var(--on-primary)",
-                    fontSize: 9,
-                    fontWeight: 700,
-                    display: "grid",
-                    placeItems: "center",
-                    padding: "0 3px",
-                  }}
-                >
-                  {badge}
-                </span>
-              ) : null}
+              <Icon name={m.icon} size={19} />
+              {id === "organizar" && pending > 0 && (
+                <span className="rail__dot" aria-label={`${pending} plano aguardando`} />
+              )}
             </button>
           );
         })}
@@ -108,42 +59,36 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="rail__sep" />
         <button
           className="rail__btn"
-          data-tip={theme === "claro" ? "Versão escura" : "Versão clara"}
-          onClick={toggleTheme}
-          aria-label="Alternar versão clara / escura"
+          data-tip={mode === "claro" ? "Usar modo escuro" : "Usar modo claro"}
+          onClick={toggleMode}
+          aria-label="Trocar entre modo claro e escuro"
         >
-          <Icon name={theme === "claro" ? "moon" : "sun"} size={18} />
+          <Icon name={mode === "claro" ? "moon" : "sun"} size={18} />
         </button>
         <button
           className="rail__btn"
-          data-tip="Configurações"
-          aria-current={route === "config" ? "page" : undefined}
-          onClick={() => go("config")}
+          data-tip="Aparência"
+          aria-current={route === "aparencia" ? "page" : undefined}
+          onClick={() => go("aparencia")}
         >
-          <Icon name="settings" size={18} />
+          <Icon name="palette" size={18} />
         </button>
-        <button className="rail__btn" data-tip="André Nunes · conta local" aria-label="Conta">
-          <span
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: "50%",
-              background: "var(--brand-gradient)",
-              color: "var(--text-on-primary)",
-              display: "grid",
-              placeItems: "center",
-              fontSize: 11,
-              fontWeight: 700,
-            }}
-          >
-            AN
-          </span>
+        <button className="rail__btn" data-tip="Sua conta" aria-label="Conta">
+          <span className="rail__avatar">AN</span>
         </button>
       </nav>
 
-      {/* ----------------------------- sidebar ---------------------------- */}
-      <aside className="sidebar" aria-label="Navegação">
+      {/* -------------------------------- sidebar ------------------------------ */}
+      <aside className="sidebar" aria-label="Menu">
         <div className="sidebar__head">
+          <button
+            className="btn btn--ghost btn--icon btn--sm"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-label={collapsed ? "Mostrar menu" : "Esconder menu"}
+            title={collapsed ? "Mostrar menu" : "Esconder menu"}
+          >
+            <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={15} />
+          </button>
           <div className="sidebar__title">
             DiskMind
             <small>alpha</small>
@@ -151,58 +96,102 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="sidebar__scroll">
-          {(["principal", "seguranca", "sistema"] as const).map((group) => (
-            <div className="nav-group" key={group}>
-              <div className="nav-group__label">{GROUP_LABEL[group]}</div>
-              {NAV.filter((n) => n.group === group).map((n) => (
-                <button
-                  key={n.id}
-                  className={`nav-item ${n.danger ? "nav-item--danger" : ""}`}
-                  aria-current={route === n.id ? "page" : undefined}
-                  onClick={() => go(n.id)}
-                  title={n.hint}
-                >
-                  <span className="nav-item__icon">
-                    <Icon name={n.icon} size={16} />
-                  </span>
-                  <span className="nav-item__text">{n.label}</span>
-                  {n.id === "planos" && pendingPlans > 0 ? (
-                    <span
-                      className="nav-item__count"
-                      style={{ background: "var(--primary-soft)", color: "var(--primary)" }}
+          {GROUPS.map((group) => {
+            const items = group.ids.filter((id) => visibleModules[id] ?? true);
+            if (items.length === 0) return null;
+            return (
+              <div className="nav-group" key={group.label}>
+                <div className="nav-group__label">{group.label}</div>
+                {items.map((id) => {
+                  const m = MODULES.find((x) => x.id === id)!;
+                  return (
+                    <button
+                      key={id}
+                      className="nav-item"
+                      aria-current={route === id ? "page" : undefined}
+                      onClick={() => go(id)}
+                      title={m.summary}
                     >
-                      {pendingPlans}
-                    </span>
-                  ) : n.count !== undefined ? (
-                    <span className="nav-item__count">{n.count}</span>
-                  ) : null}
-                </button>
-              ))}
+                      <span className="nav-item__icon">
+                        <Icon name={m.icon} size={16} />
+                      </span>
+                      <span className="nav-item__text">{m.label}</span>
+                      {id === "assuntos" && <span className="nav-item__count">{categories.length}</span>}
+                      {id === "organizar" && pending > 0 && (
+                        <span className="nav-item__count nav-item__count--accent">{pending}</span>
+                      )}
+                      {id === "limpeza" && <span className="nav-item__count">2.903</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          <div className="nav-group">
+            <div className="nav-group__label">
+              Vistos há pouco
+              <button
+                className="btn btn--ghost btn--icon btn--sm"
+                onClick={() => go("arquivos")}
+                aria-label="Ver todos os arquivos"
+                title="Ver todos os arquivos"
+              >
+                <Icon name="chevron-right" size={12} />
+              </button>
             </div>
-          ))}
+            {recent.map((f) => (
+              <button key={f.id} className="nav-item nav-item--file" onClick={() => openPreview(f)}>
+                <span className="nav-item__icon">
+                  <Icon
+                    name={
+                      f.kind === "imagem"
+                        ? "image"
+                        : f.kind === "pdf" || f.kind === "documento"
+                          ? "file-text"
+                          : f.kind === "video"
+                            ? "film"
+                            : f.kind === "audio"
+                              ? "music"
+                              : f.kind === "codigo"
+                                ? "code"
+                                : f.kind === "planilha"
+                                  ? "grid"
+                                  : "file"
+                    }
+                    size={15}
+                  />
+                </span>
+                <span className="nav-item__text">{f.name}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="sidebar__foot">
           <div className="mini-disk">
             <div className="mini-disk__row">
-              <strong>{cVolume.id} · {cVolume.kind}</strong>
-              <span className="mono">{Math.round(usedPct * 100)}%</span>
+              <strong>{c.id}</strong>
+              <span className="mono">{Math.round(usedPct * 100)}% usado</span>
             </div>
             <Bar value={usedPct} />
             <div className="mini-disk__row">
-              <span>{formatBytes(cVolume.total - cVolume.free)} usados</span>
-              <span>{formatBytes(cVolume.free)} livres</span>
+              <span>{formatBytes(c.free, 1)} livres</span>
+              <button
+                className="btn btn--sm btn--ghost"
+                onClick={() => go("espacos")}
+                style={{ height: 20, padding: "0 4px" }}
+              >
+                Ver espaços
+              </button>
             </div>
           </div>
-          <button className="btn btn--quiet" onClick={() => go("volumes")} style={{ justifyContent: "flex-start" }}>
-            <Icon name="scan" size={14} /> Iniciar varredura
-          </button>
         </div>
       </aside>
 
-      {/* ------------------------------- main ----------------------------- */}
+      {/* --------------------------------- main -------------------------------- */}
       <div className="main">
-        <Topbar />
+        <Topbar currentLabel={current?.label ?? ""} />
         {children}
         <Statusbar />
       </div>
@@ -210,18 +199,16 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Topbar() {
-  const { route, go, toast } = useStore();
-  const current = NAV.find((n) => n.id === route);
+function Topbar({ currentLabel }: { currentLabel: string }) {
+  const { toast, go, visibleModules } = useStore();
+  const [query, setQuery] = useState("");
 
   return (
     <header className="topbar">
       <div className="crumbs">
         <span>DiskMind</span>
         <Icon name="chevron-right" size={12} className="crumbs__sep" />
-        <span>{GROUP_LABEL[current?.group ?? "principal"]}</span>
-        <Icon name="chevron-right" size={12} className="crumbs__sep" />
-        <b>{current?.label ?? "Painel"}</b>
+        <b>{currentLabel}</b>
       </div>
 
       <div className="topbar__spacer" />
@@ -232,81 +219,83 @@ function Topbar() {
         </span>
         <input
           type="search"
-          placeholder="Buscar arquivos, pastas, categorias…"
-          aria-label="Buscar"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Procure um arquivo, pasta ou assunto"
+          aria-label="Procurar"
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              go("explorador");
-              toast({
-                tone: "info",
-                title: "Busca aplicada no explorador",
-                body: "O protótipo filtra por nome, caminho, extensão e marcador.",
-              });
+              if (visibleModules.arquivos) {
+                go("arquivos");
+                toast({
+                  title: "Mostrando resultados em Arquivos",
+                  body: `Procurando por “${query}”. Filtre pelo nome ou pelo assunto.`,
+                  tone: "info",
+                });
+              } else {
+                go("ajuda");
+                toast({
+                  title: "A busca fica em Arquivos",
+                  body: "Esse módulo está oculto. Você pode mostrá-lo em Configurações → Navegação.",
+                  tone: "warn",
+                });
+              }
             }
           }}
         />
         <kbd>Ctrl K</kbd>
       </div>
 
-      <TrustPill kind="admin" label="Admin nesta sessão · 41 min" />
+      <button
+        className="trust-pill trust-pill--admin"
+        onClick={() => go("permissao")}
+        title="Ver o que está autorizado"
+      >
+        <span className="trust-pill__dot" />
+        Acesso extra liberado
+      </button>
 
       <button
         className="btn btn--ghost btn--icon"
-        aria-label="Notificações"
+        aria-label="Avisos"
         onClick={() =>
           toast({
             tone: "warn",
-            title: "1 plano aguardando confirmação",
-            body: "“Limpeza de duplicatas e instaladores” · 6,77 GB",
+            title: "1 organização esperando você",
+            body: "“Limpeza de cópias e sobras” · 6,77 GB · veja antes de confirmar",
           })
         }
         style={{ position: "relative" }}
       >
         <Icon name="bell" size={17} />
-        <span
-          style={{
-            position: "absolute",
-            top: 7,
-            right: 8,
-            width: 6,
-            height: 6,
-            borderRadius: 999,
-            background: "var(--primary)",
-          }}
-        />
+        <span className="topbar__notif" />
       </button>
     </header>
   );
 }
 
 function Statusbar() {
-  const { plans } = useStore();
+  const { plans, go } = useStore();
   const pending = plans.filter((p) => p.status === "aguardando").length;
 
   return (
     <footer className="statusbar">
       <span className="statusbar__item">
-        <span className="led led--busy" /> Varredura incremental C: · 68%
+        <span className="led led--busy" /> Procurando arquivos em C: · 68%
       </span>
+      <span className="statusbar__item">Última atualização: há 4 min</span>
       <span className="statusbar__item">
-        <Icon name="database" size={11} /> Banco: <strong>diskmind.db</strong> · 41,2 MB
-      </span>
-      <span className="statusbar__item">
-        <Icon name="link" size={11} /> Daemon: <strong>conectado</strong> · pipe nomeado
-      </span>
-      <span className="statusbar__item">
-        <Icon name="shield" size={11} /> Helper: <strong>ativo, só leitura</strong>
+        <Icon name="drive" size={11} /> 3 espaços · 617.402 arquivos
       </span>
       <span className="statusbar__spacer" />
       {pending > 0 && (
-        <span className="statusbar__item" style={{ color: "var(--primary)" }}>
-          <Icon name="plan" size={11} /> {pending} plano aguardando confirmação
-        </span>
+        <button className="statusbar__link" onClick={() => go("organizar")}>
+          <Icon name="plan" size={11} /> {pending} organização esperando você
+        </button>
       )}
-      <span className="statusbar__item">
-        <Icon name="cpu" size={11} /> 8 threads · prioridade baixa
-      </span>
-      <span className="statusbar__item">v0.1 alpha · protótipo de interface</span>
+      <button className="statusbar__link" onClick={() => go("ajuda")}>
+        <Icon name="help" size={11} /> Precisa de ajuda?
+      </button>
     </footer>
   );
 }
@@ -318,7 +307,14 @@ export function Mark({ size = 22 }: { size?: number }) {
       <circle cx="12" cy="12" r="8.2" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
       <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.7" />
       <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-      <path d="M12 1.6v3.2M12 19.2v3.2M1.6 12h3.2M19.2 12h3.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M12 1.6v3.2M12 19.2v3.2M1.6 12h3.2M19.2 12h3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
+
+export { Ring };

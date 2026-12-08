@@ -119,7 +119,7 @@ docs(git-flow): documenta branches e regras de release
 | 8 | capacidades reais de admin | `dm-helper-mft`, `dm-helper-usn`, `dm-helper-handles` | `release/0.3.0-beta` |
 | 9 | Linux e macOS | `dm-platform-linux`, `dm-platform-macos` | `release/1.0.0` |
 
-### A feature desta entrega
+### Features desta entrega
 
 `feature/ui-shell-navegacao` entrega:
 
@@ -129,10 +129,18 @@ docs(git-flow): documenta branches e regras de release
   `ui-descartaveis-planos`;
 * o esqueleto do tema em egui (`crates/dm-theme`, `crates/dm-gui`).
 
-As demais telas de navegação (Volumes, Categorias, Planos, Permissões,
-Configurações) entram aqui como estrutura navegável, e ganham a
-implementação definitiva em `ui-descartaveis-planos` e
-`ui-cartao-consentimento`.
+`feature/ui-aparencia-modular` entrega:
+
+* o módulo de aparência com cor principal escolhida pelo usuário, tom do fundo,
+  cantos, contornos, tamanho de texto e animações (`ui-aparencia-cores`);
+* cores e ícones por assunto, aplicados em toda a interface
+  (`ui-assuntos-cores`);
+* o Guia com passo a passo de cada funcionalidade (`ui-guia`);
+* a navegação montada a partir de módulos ligáveis (`ui-navegacao-modular`);
+* a limpeza de linguagem técnica da interface (`docs/linguagem-de-uso`).
+
+As telas restantes ganham implementação definitiva em
+`ui-descartaveis-planos` e `ui-cartao-consentimento`.
 
 ## 7. Estrutura de diretórios do repositório
 
@@ -170,7 +178,9 @@ ordem do documento, cada um pela sua feature branch.
 - [ ] Testes automáticos passando; teste novo para comportamento novo.
 - [ ] `cargo fmt --check` e `cargo clippy -- -D warnings` limpos.
 - [ ] Se mexeu em token de design, atualizou **os dois** lados
-      (`tokens.css` e `dm-theme`).
+      (`appearance.tsx`/`custom.rs` e `dm-theme`).
+- [ ] `npm run build && npm run smoke` passa (10 telas, nenhum termo interno).
+- [ ] Nenhum termo técnico novo apareceu na tela (ver `docs/guia.md`, item 3).
 - [ ] Se mexeu em fluxo destrutivo, o PR descreve como o token de
       consentimento foi exercitado.
 - [ ] Documento de Projeto atualizado se a implementação divergiu do plano

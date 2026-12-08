@@ -1,106 +1,123 @@
 # DiskMind
 
-> Nome provisório (`DiskMind` / `Guia` — pendência 1 do Documento de Projeto).
-> Estado: **Etapa 5 — interface**. O protótipo navegável está pronto; o
-> programa em si ainda não foi implementado.
+> Nome provisório. Estado: **interface** — o protótipo navegável está pronto;
+> o programa em si ainda não foi implementado.
 
-O DiskMind ajuda a entender e organizar o que está guardado nos seus discos:
-inventaria, mostra o que ocupa mais espaço, agrupa por categoria, aponta o que
-provavelmente é descartável — sempre explicando o motivo — e só move ou apaga
-depois de um plano visível e da sua confirmação.
+O DiskMind ajuda você a entender e organizar o que está guardado nos seus
+discos: mostra o que ocupa espaço, agrupa por assunto, aponta o que
+provavelmente pode sair — sempre explicando o motivo — e só move ou apaga
+depois de mostrar a lista e receber a sua confirmação.
 
-**Regra de ouro: nada é apagado ou movido sem um plano visível e a sua
-confirmação.**
+**A regra que nunca muda: nada é movido ou apagado sem você ver e confirmar.**
 
 ---
 
-## O que existe neste repositório hoje
+## Primeiros passos
 
-| Caminho | O que é | Estado |
-| --- | --- | --- |
-| `apps/prototype` | Protótipo navegável da GUI (React + Vite), com as duas versões de interface e todas as telas de navegação | pronto para avaliar |
-| `crates/dm-theme` | Tokens e temas claro/escuro para egui, testes de contraste | esqueleto funcional |
-| `crates/dm-gui` | Shell de navegação em egui/eframe (`diskmind-gui`) | esqueleto |
-| `docs/git-flow.md` | Organização Git Flow (modelo Atlassian) deste repositório | pronto |
-| `docs/interface.md` | Arquitetura da interface, rotas e a funcionalidade de prévia | pronto |
-| `docs/design-system.md` | Tokens, componentes e mapa web → egui | pronto |
+Se você acabou de abrir o DiskMind:
 
-Os crates do núcleo (`dm-core`, `dm-store`, `dm-scanner`, `dm-daemon`,
-`dm-helper`…) ainda não existem: eles começam na Etapa 1, cada um pela sua
-feature branch.
+1. **Meus espaços** — confira se seus discos, o pendrive e a nuvem aparecem e
+   toque em *Procurar arquivos*.
+2. **Visão geral** — veja o que ocupa mais espaço e o que pode sair.
+3. **Aparência** — escolha a cor principal, o modo claro ou escuro e as cores
+   dos seus assuntos.
 
-## Rodar o protótipo
+O **Guia** (no menu) tem o passo a passo de cada uma dessas coisas, em
+linguagem simples.
+
+## O que você pode fazer
+
+| Parte | O que faz |
+| --- | --- |
+| **Visão geral** | Um retrato do disco: espaço em uso, assuntos, buscas em andamento |
+| **Meus espaços** | Seus discos, pendrives e a nuvem, com o quanto ainda cabe |
+| **Arquivos** | Navegar pelas pastas e ver o conteúdo antes de decidir |
+| **Assuntos** | Criar assuntos (Jogos, Fotos, Trabalho…) com cor e ícone próprios |
+| **Limpeza** | Sugestões do que pode sair, sempre com o motivo |
+| **Organizar** | Ver, confirmar, fazer e desfazer — com histórico |
+| **Permissão de administrador** | Quando o Windows exige um acesso extra e por quê |
+| **Aparência** | Cores da aplicação e cores dos assuntos |
+| **Guia** | Passo a passo de tudo, em linguagem simples |
+| **Configurações** | Quais partes aparecem no menu, busca, prévia, assistente, seus dados |
+
+A única tela que altera arquivos é **Organizar** — e só depois da sua
+confirmação.
+
+## Cores do seu jeito
+
+Não há tema fixo. Você escolhe:
+
+* a **cor principal** (8 sugestões ou a cor que quiser);
+* o **tom do fundo**, os **cantos**, os **contornos** e o **tamanho do texto**;
+* **claro ou escuro** — cada modo guarda a sua própria cor;
+* a cor e o **ícone de cada assunto**.
+
+O DiskMind ajusta sozinho o que for preciso para o texto continuar legível, em
+qualquer cor. Detalhes em [`docs/aparencia.md`](docs/aparencia.md).
+
+## Ver os arquivos antes de decidir
+
+Toque em qualquer arquivo — linha, miniatura ou cartão — e abre uma prévia com
+o conteúdo: foto, primeira página de documento, quadro de vídeo, forma de onda
+de música, começo de um código. Ao lado, as informações do arquivo e o motivo
+da sugestão. Os botões da prévia nunca agem direto: eles preparam a
+organização para você confirmar.
+
+## Como o DiskMind se protege (e protege você)
+
+```
+escolher → preparar → conferir → confirmar → fazer → guardar no histórico
+```
+
+Sem atalho. Se algo mudar até a hora de fazer, o arquivo fica de fora. Pastas
+do sistema e pastas de programas nunca entram. O que sai vai para a Lixeira.
+Sugestões do assistente nunca se confirmam sozinhas.
+
+## Este repositório
+
+| Caminho | O que é |
+| --- | --- |
+| `apps/prototype` | Protótipo navegável da interface (React + Vite) |
+| `crates/dm-theme` | Cores e temas para a interface em Rust (egui), incluindo cor personalizada |
+| `crates/dm-gui` | Janela do DiskMind em Rust (esqueleto da navegação) |
+| `docs/git-flow.md` | Como o trabalho é organizado (Git Flow, modelo Atlassian) |
+| `docs/interface.md` | Arquitetura da interface, telas e prévia de arquivos |
+| `docs/aparencia.md` | Cores personalizadas, assuntos e a regra de linguagem |
+| `docs/design-system.md` | Tokens, componentes e a ponte entre protótipo e Rust |
+
+### Rodar a interface
 
 ```bash
 cd apps/prototype
 npm install
 npm run dev      # http://localhost:5173
+npm run build    # verificação de tipos + build
 ```
+
+### Rodar o esqueleto em Rust
+
+Requer Rust e, no Windows, as Ferramentas de Build do Visual Studio com
+"Desenvolvimento para desktop com C++".
 
 ```bash
-npm run build    # typecheck + build de produção em dist/
+cargo run -p dm-gui      # janela com a navegação
+cargo test -p dm-theme   # contraste e paletas personalizadas
 ```
 
-## Rodar o esqueleto em Rust
-
-Requer toolchain Rust e, no Windows, as Ferramentas de Build do Visual Studio
-com "Desenvolvimento para desktop com C++" (§12.2 do documento).
-
-```bash
-cargo run -p dm-gui      # abre a janela com o shell de navegação
-cargo test -p dm-theme   # contraste dos dois temas
-```
-
-> O workspace `Cargo.toml` entra junto com a Etapa 1. Até lá, compile de
-> dentro de `crates/dm-gui`. As versões de `egui`/`eframe` (0.30) devem ser
-> confirmadas no momento de criar o projeto.
-
-## As duas versões da interface
-
-* **Clara** — branco + azul-céu, com transições de tonalidade do azul pálido
-  (fundos) ao azul profundo (texto de marca e ação).
-* **Escura** — preto + amarelo/dourado, com o dourado reservado a marca, ação,
-  foco e dados em destaque — nunca como fundo grande.
-
-A troca está no rail (ícone de sol/lua), em Configurações → Aparência e na
-rota Sistema de design. A preferência fica em `localStorage["diskmind.theme"]`.
-
-## Navegação
-
-Painel · Volumes · Explorador · Categorias · Descartáveis · Planos e
-histórico · Permissões · Configurações · Sistema de design.
-
-**A única tela com poder de alterar arquivos é Planos** — e só depois da
-confirmação com token. Todas as outras apenas mostram e preparam.
-
-## Prévia de arquivos
-
-Ao clicar em qualquer arquivo (linha, miniatura ou cartão), abre um painel
-lateral com o conteúdo e os metadados do formato: imagem, primeira página de
-PDF, quadro de vídeo, forma de onda de áudio, primeiras linhas de código.
-Serve para **ver antes de decidir** se o arquivo vai ser mantido, movido ou
-apagado — e os botões da prévia nunca executam nada: eles abrem o fluxo de
-plano.
-
-## Fluxo de segurança da interface
-
-```
-selecionar → criar plano → ver prévia → confirmar com token → executar → registrar
-```
-
-Sem atalho. Se o plano mudar, o token deixa de valer. Item alterado desde a
-varredura é pulado. Pastas protegidas nunca entram. Exclusão vai para a
-Lixeira; permanente exige confirmação separada e nunca é oferecida ao agente.
+> O `Cargo.toml` do workspace entra junto com a Etapa 1; até lá, compile de
+> dentro de `crates/dm-gui`. As versões de `egui`/`eframe` devem ser
+> confirmadas quando o projeto for criado.
 
 ## Organização do trabalho
 
-Git Flow (modelo Atlassian): branches permanentes `main` e `develop`;
-branches de apoio `feature/*`, `release/*` e `hotfix/*`. Detalhes, convenção de
-commits, regras de proteção e o mapa de marcos → branches estão em
+Git Flow (modelo Atlassian): `main` e `develop` permanentes; `feature/*`,
+`release/*` e `hotfix/*` de apoio. Convenção de commits, proteções e o mapa de
+cada etapa do documento → branch estão em
 [`docs/git-flow.md`](docs/git-flow.md).
 
-## Documento de Projeto
+## Sobre o documento de projeto
 
-`DiskMind — Documento de Projeto` v0.1 (08/12/2026) é a fonte de verdade sobre
-arquitetura, protocolo do helper, capacidades de admin e etapas. Onde a
-implementação divergir do plano, o documento é atualizado — e não o contrário.
+`DiskMind — Documento de Projeto` v0.1 é a fonte de verdade sobre arquitetura,
+segurança e etapas. Ele é interno: os termos técnicos de lá (varredura, MFT,
+plano, token, helper) não aparecem na tela do usuário. Onde a implementação
+divergir do plano, o documento é atualizado — e não o contrário.

@@ -2,36 +2,38 @@ import { Shell } from "./components/Shell";
 import { FilePreview } from "./components/FilePreview";
 import { Toasts } from "./components/Toasts";
 import { useStore } from "./lib/store";
-import { Painel } from "./pages/Painel";
-import { Volumes } from "./pages/Volumes";
-import { Explorador } from "./pages/Explorador";
-import { Categorias } from "./pages/Categorias";
-import { Descartaveis } from "./pages/Descartaveis";
-import { Planos } from "./pages/Planos";
-import { Permissoes } from "./pages/Permissoes";
-import { Configuracoes } from "./pages/Configuracoes";
-import { DesignSistema } from "./pages/DesignSistema";
+import { Visao } from "./pages/Visao";
+import { Espacos } from "./pages/Espacos";
+import { Arquivos } from "./pages/Arquivos";
+import { Assuntos } from "./pages/Assuntos";
+import { Limpeza } from "./pages/Limpeza";
+import { Organizar } from "./pages/Organizar";
+import { Permissao } from "./pages/Permissao";
+import { Aparencia } from "./pages/Aparencia";
+import { Ajuda } from "./pages/Ajuda";
+import { Config } from "./pages/Config";
 
-const PAGES = {
-  painel: Painel,
-  volumes: Volumes,
-  explorador: Explorador,
-  categorias: Categorias,
-  descartaveis: Descartaveis,
-  planos: Planos,
-  permissoes: Permissoes,
-  config: Configuracoes,
-  design: DesignSistema,
+const PAGINAS = {
+  visao: Visao,
+  espacos: Espacos,
+  arquivos: Arquivos,
+  assuntos: Assuntos,
+  limpeza: Limpeza,
+  organizar: Organizar,
+  permissao: Permissao,
+  aparencia: Aparencia,
+  ajuda: Ajuda,
+  config: Config,
 };
 
 export function App() {
   const { route } = useStore();
-  const Page = PAGES[route];
+  const Pagina = PAGINAS[route] ?? Visao;
 
   return (
     <>
       <Shell>
-        <Page />
+        <Pagina />
       </Shell>
       <FilePreview />
       <Toasts />

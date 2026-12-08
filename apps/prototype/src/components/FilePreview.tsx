@@ -39,7 +39,7 @@ export function FilePreview() {
       body: "O item vai para o próximo plano — nada acontece até você confirmar.",
     });
     closePreview();
-    go("planos");
+    go("organizar");
   };
 
   return (
@@ -113,18 +113,20 @@ export function FilePreview() {
                   </dd>
                 </div>
                 <div>
-                  <dt>Volume</dt>
+                  <dt>Onde está</dt>
                   <dd className="mono">{f.volume}</dd>
                 </div>
                 <div>
-                  <dt>Categoria</dt>
+                  <dt>Assunto</dt>
                   <dd style={{ textTransform: "capitalize" }}>{f.category.replace("-", " ")}</dd>
                 </div>
                 <div>
-                  <dt>Programa dono</dt>
+                  <dt>Aberto por</dt>
                   <dd>{f.ownerApp ?? "—"}</dd>
                 </div>
-                {Object.entries(f.meta ?? {}).map(([k, v]) => (
+                {Object.entries(f.meta ?? {})
+                  .filter(([k]) => !/BLAKE3|Hash|GUID|MFT/i.test(k))
+                  .map(([k, v]) => (
                   <div key={k}>
                     <dt>{k}</dt>
                     <dd>{v}</dd>
@@ -136,7 +138,7 @@ export function FilePreview() {
             {f.disposable && (
               <section>
                 <h3 className="section-title" style={{ marginBottom: 8 }}>
-                  <Icon name="sparkles" size={13} /> Por que é descartável
+                  <Icon name="sparkles" size={13} /> Por que pode sair
                   <span className="badge badge--warn right">{f.disposableScore}/100</span>
                 </h3>
                 <ul className="stack" style={{ listStyle: "none", padding: 0, margin: 0 }}>
@@ -152,7 +154,7 @@ export function FilePreview() {
                   ))}
                 </ul>
                 <p className="tiny faint" style={{ margin: "8px 0 0" }}>
-                  Sugestão sempre explicada. Nada é apagado sozinho.
+                  É só uma sugestão, com o motivo. Nada acontece sem você confirmar.
                 </p>
               </section>
             )}
@@ -175,17 +177,35 @@ export function FilePreview() {
         </div>
 
         <footer className="preview__foot">
-          <button className="btn btn--quiet" onClick={() => toast({ tone: "info", title: "Abrindo com o app padrão", body: "Prévia completa será aberta fora do DiskMind." })}>
+          <button
+            className="btn btn--quiet"
+            onClick={() =>
+              toast({
+                tone: "info",
+                title: "Abrindo o arquivo",
+                body: "O arquivo abre no programa que você usa normalmente.",
+              })
+            }
+          >
             <Icon name="external" size={14} /> Abrir
           </button>
-          <button className="btn btn--ghost" onClick={() => toast({ tone: "info", title: "Pasta destacada", body: "Revelar no Explorador de Arquivos é somente leitura." })}>
+          <button
+            className="btn btn--ghost"
+            onClick={() =>
+              toast({
+                tone: "info",
+                title: "Mostrando na pasta",
+                body: "O arquivo aparece na pasta onde ele está, sem abrir nada.",
+              })
+            }
+          >
             <Icon name="folder" size={14} /> Mostrar na pasta
           </button>
           <button
             className="btn btn--ghost"
             onClick={() => {
               deferFile(f.id);
-              toast({ tone: "ok", title: "Mantido por enquanto", body: "O item sai das sugestões de descarte." });
+              toast({ tone: "ok", title: "Mantido", body: "Ele sai das sugestões de limpeza." });
               closePreview();
             }}
           >
@@ -197,9 +217,9 @@ export function FilePreview() {
             disabled={!!f.protectedPath}
             onClick={() => {
               selectMany([f.id], true);
-              toast({ tone: "info", title: "Adicionado à seleção para mover", body: "Escolha o destino no plano." });
+              toast({ tone: "info", title: "Escolhido para mover", body: "Você escolhe a pasta de destino na organização." });
             }}
-            title={f.protectedPath ? "Pastas protegidas nunca entram em planos" : undefined}
+            title={f.protectedPath ? "Esta pasta é só para ver: nunca entra em uma organização" : undefined}
           >
             <Icon name="arrow-right" size={14} /> Mover…
           </button>
@@ -209,9 +229,9 @@ export function FilePreview() {
             onClick={() => setConfirmDelete(true)}
             title={
               f.protectedPath
-                ? "Pasta protegida: nunca entra em planos"
+                ? "Esta pasta é só para ver: nunca entra em uma organização"
                 : f.openNow
-                  ? "Arquivo aberto por um programa bloqueia a operação"
+                  ? "O arquivo está aberto em outro programa: feche antes de mexer nele"
                   : undefined
             }
           >
@@ -224,9 +244,9 @@ export function FilePreview() {
         <ConfirmDialog
           tone="danger"
           icon="trash"
-          title="Preparar plano de exclusão?"
-          subtitle="Este botão não apaga nada agora. Ele monta o plano com prévia, e só depois você confirma."
-          confirmLabel="Preparar plano"
+          title="Preparar a limpeza deste arquivo?"
+          subtitle="Nada é apagado agora. O DiskMind monta a lista, e você confirma depois."
+          confirmLabel="Preparar"
           confirmWord="APAGAR"
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
@@ -234,10 +254,12 @@ export function FilePreview() {
             addToPlan();
           }}
           bullets={[
-            "O arquivo vai para a Lixeira — não é exclusão permanente.",
-            "A confirmação gera um token ligado a este plano exato.",
-            "Se o arquivo mudar desde a varredura, ele é pulado.",
-            f.openNow ? "Atenção: o arquivo está aberto agora e seria pulado." : "O arquivo não está aberto no momento.",
+            "O arquivo vai para a Lixeira, não é apagado de vez.",
+            "Você confirma antes, vendo a lista completa.",
+            "Se o arquivo mudou depois da busca, ele fica de fora.",
+            f.openNow
+              ? "Atenção: o arquivo está aberto agora e ficaria de fora."
+              : "O arquivo não está aberto neste momento.",
           ]}
         />
       )}
@@ -286,7 +308,7 @@ function PreviewArt({ file }: { file: FileEntry }) {
           alt="Prévia da captura de tela"
           style={{ width: "100%", borderRadius: 8, boxShadow: "var(--shadow-md)" }}
         />
-        <span className="tiny faint">Prévia gerada na varredura · miniatura 512 px</span>
+        
       </div>
     );
   }
@@ -490,11 +512,11 @@ function PreviewArt({ file }: { file: FileEntry }) {
       </div>
       <div style={{ display: "grid", gap: 4 }}>
         <b className="small" style={{ color: "var(--text-soft)" }}>
-          Sem prévia visual para este formato
+          Não dá para ver este tipo por aqui
         </b>
         <span className="tiny faint" style={{ maxWidth: "34ch" }}>
-          O DiskMind mostra os metadados e o motivo da sugestão. O conteúdo não é aberto sem
-          você pedir.
+          Você vê as informações do arquivo e o motivo da sugestão. Para ver o conteúdo, use o botão
+          Abrir.
         </span>
       </div>
     </div>

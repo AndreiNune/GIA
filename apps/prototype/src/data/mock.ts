@@ -123,7 +123,7 @@ export const files: FileEntry[] = [
       Página: "1 de 12",
       Autor: "Imobiliária Paulista Ltda.",
       Criado: "14/03/2026 10:04",
-      "Assinado digitalmente": "Sim — 3 assinaturas",
+      "Assinaturas": "3 assinaturas digitais",
       "Tamanho da página": "A4 · 595 × 842 pt",
     },
     excerpt: [
@@ -153,7 +153,7 @@ export const files: FileEntry[] = [
     disposable: true,
     disposableScore: 92,
     reasons: [
-      "Duplicata exata de outro arquivo (BLAKE3 idêntico)",
+      "É uma cópia exata de outro arquivo: mesmo conteúdo, byte por byte",
       "Captura de tela sem edição há 8 dias",
       "Mesma pasta tem 412 capturas dos últimos 30 dias",
     ],
@@ -184,15 +184,15 @@ export const files: FileEntry[] = [
     disposable: true,
     disposableScore: 92,
     reasons: [
-      "Duplicata exata de “Captura de tela 2026-11-30 184512.png”",
-      "Mesmo tamanho e mesmo hash BLAKE3",
+      "É cópia exata de “Captura de tela 2026-11-30 184512.png”",
+      "Mesmo tamanho e mesmo conteúdo do arquivo original",
     ],
     tags: ["captura", "duplicata"],
     thumb: "shot",
     meta: {
       Resolução: "2560 × 1440",
       Formato: "PNG · RGBA",
-      "Hash BLAKE3": "9c4e…7a11",
+      "Conteúdo idêntico a": "Captura de tela 2026-11-30 184512.png",
     },
   },
   {
@@ -267,8 +267,8 @@ export const files: FileEntry[] = [
     thumb: "exe",
     meta: {
       Versão: "2.4.1",
-      "Assinatura": "Expirada (2024-08-01)",
-      "Programa instalado": "Versão 5.2.0",
+      "Assinatura": "Vencida em agosto de 2024",
+      "Versão instalada": "5.2.0 (mais nova)",
     },
   },
   {
@@ -292,7 +292,7 @@ export const files: FileEntry[] = [
       Plataforma: "Steam",
       "Pasta do jogo": "steamapps\\common\\Cyberpunk 2077",
       "Tempo de jogo": "142 h",
-      "É protegida?": "Sim — Program Files",
+      "É protegida?": "Sim, é uma pasta de programas",
     },
   },
   {
@@ -314,7 +314,7 @@ export const files: FileEntry[] = [
     meta: {
       Duração: "1 h 12 min",
       Resolução: "1920 × 1080 · 30 fps",
-      Codec: "H.264 / AAC",
+      "Formato do vídeo": "H.264 / AAC",
       Bitrate: "3,6 Mbps",
     },
   },
@@ -365,7 +365,7 @@ export const files: FileEntry[] = [
     meta: {
       Linguagem: "Rust",
       Linhas: "1.284",
-      "Git": "arena/1ecbd848-gia · limpo",
+      "Versão guardada": "sim, sem mudanças pendentes",
     },
     excerpt: [
       "fn main() -> anyhow::Result<()> {",
@@ -503,7 +503,7 @@ export const files: FileEntry[] = [
     thumb: "folder",
     meta: {
       Pacotes: "1.284",
-      "Reinstalável": "Sim — npm install",
+      "Dá para baixar de novo": "Sim, com um comando",
       "Pasta pai": "app-antigo",
     },
   },
@@ -525,8 +525,8 @@ export const files: FileEntry[] = [
     tags: ["sistema", "protegido"],
     thumb: "sys",
     meta: {
-      "É protegida?": "Sim — pastas do sistema",
-      "Política": "Nunca entra em planos de mover ou apagar",
+      "É protegida?": "Sim, é uma pasta do sistema",
+      "Política": "Nunca entra em limpeza ou organização",
     },
   },
 ];
@@ -537,7 +537,7 @@ export const disposableReasons = [
     label: "Duplicatas exatas",
     count: 812,
     size: 14_402_000_000,
-    hint: "Mesmo hash BLAKE3",
+    hint: "conteúdo idêntico",
     confidence: "verificado" as Accuracy,
   },
   {
@@ -859,7 +859,7 @@ export const scanJobs = [
   },
   {
     id: "job-7",
-    label: "Cálculo de duplicatas (hash parcial)",
+    label: "Encontrando cópias repetidas",
     state: "concluída" as const,
     progress: 1,
     detail: "812 duplicatas exatas em 1.284 grupos · 38 min",
@@ -904,5 +904,5 @@ export const trustNotes = [
   { label: "Tamanhos", value: "Verificado", why: "Veio da MFT, não de varredura de pastas." },
   { label: "Último uso", value: "Estimado", why: "O Windows desliga o registro de último acesso." },
   { label: "Quem usa", value: "Estimado", why: "Sessão sem admin só enxerga o seu usuário." },
-  { label: "Duplicatas", value: "Verificado", why: "Comparação por BLAKE3 sob demanda." },
+  { label: "Cópias repetidas", value: "Verificado", why: "Comparação pelo conteúdo do arquivo." },
 ];

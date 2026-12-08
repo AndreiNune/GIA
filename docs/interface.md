@@ -8,15 +8,15 @@ banco nem o disco diretamente (§4 do Documento de Projeto).
 
 ## 1. Princípios que a interface não pode violar
 
-1. **Nada é apagado ou movido sem plano visível e confirmação.** Nenhum botão
-   da interface age direto sobre arquivos. Botões destrutivos abrem o fluxo de
-   plano.
-2. **Confirmação em duas etapas.** O texto fixo explica; digitar a palavra e
-   confirmar autoriza. O token vale só para aquele plano exato.
+1. **Nada é apagado ou movido sem a lista visível e a sua confirmação.**
+   Nenhum botão da interface age direto sobre arquivos. Botões destrutivos
+   abrem o fluxo de organização.
+2. **Confirmação em duas etapas.** A explicação aparece primeiro; digitar a
+   palavra e confirmar é a autorização. Ela vale só para aquela lista exata.
 3. **Selo de confiança em todo número que depende de admin.** Verde =
    verificado; âmbar = estimado.
-4. **Pastas protegidas aparecem, mas nunca entram em plano.** A interface
-   mostra o cadeado e desabilita a ação, com o motivo no `title`.
+4. **Pastas protegidas aparecem, mas nunca entram em uma organização.** A
+   interface mostra o cadeado e desabilita a ação, com o motivo visível.
 5. **O agente propõe; o humano autoriza.** Planos com origem `agente` nunca
    têm botão de confirmação automática e nunca aparecem com admin concedido.
 
@@ -50,20 +50,22 @@ banco nem o disco diretamente (§4 do Documento de Projeto).
 
 ## 3. Rotas
 
-| Rota | Entregável | Dados que exibe | Ação destrutiva permitida |
+| Tela | Rótulo na interface | O que mostra | Altera arquivos? |
 | --- | --- | --- | --- |
-| `painel` | visão geral | KPIs, categorias, tarefas, atividade | não |
-| `volumes` | volumes e GUID | capacidade, tipo, última varredura | não |
-| `explorador` | árvore + lista/grade | arquivos com miniatura | não (só seleção) |
-| `categorias` | agrupamento e regras | categorias, regras, correspondências | não |
-| `descartaveis` | sugestões com motivo | pontuação, razões, filtros | não (prepara plano) |
-| `planos` | fluxo completo | plano, prévia, token, histórico | sim, via plano |
-| `permissoes` | admin sob demanda | catálogo, cartão, auditoria | revogar admin |
-| `config` | preferências | aparência, varredura, prévia, agente | não |
-| `design` | tokens das duas versões | paletas, componentes, ícones | não |
+| `visao` | Visão geral | espaço em uso, assuntos, buscas, atividade | não |
+| `espacos` | Meus espaços | discos, pendrive, nuvem e o que ainda cabe | não |
+| `arquivos` | Arquivos | pastas e arquivos com miniatura e prévia | não (só escolher) |
+| `assuntos` | Assuntos | assuntos, cores, ícones e o que entra em cada um | não |
+| `limpeza` | Limpeza | sugestões do que pode sair, com motivo | não (prepara) |
+| `organizar` | Organizar | ver, confirmar, fazer, desfazer, histórico | **sim, após confirmar** |
+| `permissao` | Permissão de administrador | o que pode ser liberado e o que já foi feito | revogar acesso |
+| `aparencia` | Aparência | cores da aplicação e dos assuntos | não |
+| `ajuda` | Guia | passo a passo de cada funcionalidade | não |
+| `config` | Configurações | menu, busca, prévia, assistente, dados | não |
 
-A única rota com poder de alterar arquivos é **`planos`** — e só na etapa de
-execução, depois da confirmação.
+A única tela com poder de alterar arquivos é **Organizar** — e só na etapa de
+execução, depois da confirmação. Cada tela pode ser escondida do menu em
+Configurações → Navegação, exceto Guia e Configurações.
 
 ## 4. Prévia de arquivo (funcionalidade adicional)
 
@@ -113,10 +115,16 @@ arquivo vai**.
 
 ## 5. Estado e dados
 
-O protótipo usa um store em React (`src/lib/store.tsx`) com:
+O protótipo usa dois contextos:
 
-* `theme` — `claro` | `escuro`, persistido em `localStorage["diskmind.theme"]`
-  (mesma chave do tema egui);
+* `src/lib/appearance.tsx` — modo, cor principal, tom do fundo, cantos, texto e
+  cores dos assuntos (ver `docs/aparencia.md`), aplicados como variáveis CSS;
+* `src/lib/store.tsx` — navegação, dados e fluxos.
+
+No store:
+
+* `visibleModules` — quais partes aparecem no menu, em
+  `localStorage["diskmind.modules.v1"]`;
 * `route`, `preview`, `selected`, `plans`, `toasts`, `deferred`;
 * dados de exemplo tipados em `src/data/mock.ts`, com o mesmo formato que a
   API JSON-RPC do daemon deve devolver.

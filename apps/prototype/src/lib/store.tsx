@@ -8,18 +8,9 @@ import {
   type ReactNode,
 } from "react";
 import { files, plans as seedPlans, type FileEntry, type Plan } from "../data/mock";
+import { DEFAULT_MODULES, moduleById, type ModuleId } from "../data/modules";
 
-export type Theme = "claro" | "escuro";
-export type RouteId =
-  | "painel"
-  | "volumes"
-  | "explorador"
-  | "categorias"
-  | "descartaveis"
-  | "planos"
-  | "permissoes"
-  | "config"
-  | "design";
+export type RouteId = ModuleId;
 
 export interface Toast {
   id: number;
@@ -29,12 +20,13 @@ export interface Toast {
 }
 
 interface Store {
-  theme: Theme;
-  setTheme: (t: Theme) => void;
-  toggleTheme: () => void;
-
   route: RouteId;
   go: (r: RouteId) => void;
+
+  visibleModules: Record<ModuleId, boolean>;
+  setModuleVisible: (id: ModuleId, visible: boolean) => void;
+  showAllModules: () => void;
+  hideOptionalModules: () => void;
 
   preview: FileEntry | null;
   openPreview: (f: FileEntry) => void;
@@ -58,40 +50,67 @@ interface Store {
 
   deferred: Set<string>;
   deferFile: (id: string) => void;
+
+  /** assunto aberto na tela de Assuntos */
+  activeCategory: string;
+  setActiveCategory: (id: string) => void;
+
+  /** guia: tópico aberto */
+  guideTopic: string | null;
+  setGuideTopic: (id: string | null) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
+const NAV_KEY = "diskmind.modules.v1";
 
-function initialTheme(): Theme {
-  const saved = localStorage.getItem("diskmind.theme");
-  if (saved === "claro" || saved === "escuro") return saved;
-  return "escuro";
+function loadModules(): Record<ModuleId, boolean> {
+  try {
+    const raw = localStorage.getItem(NAV_KEY);
+    if (raw) return { ...DEFAULT_MODULES, ...(JSON.parse(raw) as Record<ModuleId, boolean>) };
+  } catch {
+    /* preferência inválida: segue o padrão */
+  }
+  return { ...DEFAULT_MODULES };
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(initialTheme);
-  const [route, setRoute] = useState<RouteId>("painel");
+  const [route, setRoute] = useState<RouteId>("visao");
+  const [visibleModules, setVisibleModules] =
+    useState<Record<ModuleId, boolean>>(loadModules);
   const [preview, setPreview] = useState<FileEntry | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collection, setCollection] = useState<FileEntry[]>(files);
   const [plans, setPlans] = useState<Plan[]>(seedPlans);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [deferred, setDeferred] = useState<Set<string>>(new Set());
+  const [activeCategory, setActiveCategory] = useState("jogos");
+  const [guideTopic, setGuideTopic] = useState<string | null>(null);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("diskmind.theme", theme);
-  }, [theme]);
-
-  const setTheme = useCallback((t: Theme) => setThemeState(t), []);
-  const toggleTheme = useCallback(
-    () => setThemeState((t) => (t === "claro" ? "escuro" : "claro")),
-    [],
-  );
+    localStorage.setItem(NAV_KEY, JSON.stringify(visibleModules));
+  }, [visibleModules]);
 
   const go = useCallback((r: RouteId) => {
     setRoute(r);
     document.querySelector(".view")?.scrollTo({ top: 0 });
+  }, []);
+
+  const setModuleVisible = useCallback((id: ModuleId, visible: boolean) => {
+    if (moduleById(id).fixed) return;
+    setVisibleModules((prev) => ({ ...prev, [id]: visible }));
+  }, []);
+
+  const showAllModules = useCallback(() => setVisibleModules({ ...DEFAULT_MODULES }), []);
+
+  const hideOptionalModules = useCallback(() => {
+    setVisibleModules((prev) => {
+      const next = { ...prev };
+      (Object.keys(next) as ModuleId[]).forEach((k) => {
+        next[k] = moduleById(k).fixed ?? false;
+      });
+      next.arquivos = true;
+      return next;
+    });
   }, []);
 
   const openPreview = useCallback((f: FileEntry) => setPreview(f), []);
@@ -117,10 +136,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const addPlan = useCallback((p: Omit<Plan, "id" | "createdAt">) => {
     const id = `plan-${String(Math.floor(Math.random() * 900) + 100)}`;
-    setPlans((prev) => [
-      { ...p, id, createdAt: new Date().toISOString() } as Plan,
-      ...prev,
-    ]);
+    setPlans((prev) => [{ ...p, id, createdAt: new Date().toISOString() } as Plan, ...prev]);
     return id;
   }, []);
 
@@ -132,14 +148,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const toast = useCallback(
-    (t: Omit<Toast, "id">) => {
-      const id = Date.now() + Math.random();
-      setToasts((prev) => [...prev.slice(-2), { ...t, id }]);
-      window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 5200);
-    },
-    [],
-  );
+  const toast = useCallback((t: Omit<Toast, "id">) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-2), { ...t, id }]);
+    window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 5200);
+  }, []);
 
   const deferFile = useCallback((id: string) => {
     setDeferred((prev) => new Set(prev).add(id));
@@ -147,11 +160,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      theme,
-      setTheme,
-      toggleTheme,
       route,
       go,
+      visibleModules,
+      setModuleVisible,
+      showAllModules,
+      hideOptionalModules,
       preview,
       openPreview,
       closePreview,
@@ -169,13 +183,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dismissToast,
       deferred,
       deferFile,
+      activeCategory,
+      setActiveCategory,
+      guideTopic,
+      setGuideTopic,
     }),
     [
-      theme,
-      setTheme,
-      toggleTheme,
       route,
       go,
+      visibleModules,
+      setModuleVisible,
+      showAllModules,
+      hideOptionalModules,
       preview,
       openPreview,
       closePreview,
@@ -192,6 +211,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dismissToast,
       deferred,
       deferFile,
+      activeCategory,
+      guideTopic,
     ],
   );
 

@@ -22,6 +22,8 @@ pub enum MotivoDePular {
     Sistema,
     /// Pasta de dados de programas dentro do perfil (`AppData`…).
     DadosDePrograma,
+    /// Cache de programa (`Code Cache`, `.next`, `.skiko`…): recriado sozinho.
+    CacheDePrograma,
     /// Pasta de sincronização em nuvem (só quando a pessoa não incluiu).
     Nuvem,
     /// É um atalho/junção que levaria a outro disco (evita contar duas vezes).
@@ -36,6 +38,7 @@ impl MotivoDePular {
         match self {
             Self::Sistema => "pastas do sistema",
             Self::DadosDePrograma => "pastas de dados de programas",
+            Self::CacheDePrograma => "pastas de cache de programas",
             Self::Nuvem => "pastas na nuvem",
             Self::OutroVolume => "atalhos para outro disco",
             Self::SemAcesso => "pastas sem acesso",
@@ -86,6 +89,13 @@ impl Filtro {
                     None
                 } else {
                     Some(MotivoDePular::DadosDePrograma)
+                }
+            }
+            gl_platform::protected::Protecao::Ferramenta(_) => {
+                if self.incluir_dados_de_programa {
+                    None
+                } else {
+                    Some(MotivoDePular::CacheDePrograma)
                 }
             }
             gl_platform::protected::Protecao::Nuvem(_) => {

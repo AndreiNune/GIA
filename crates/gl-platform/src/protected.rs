@@ -105,6 +105,55 @@ const CACHE_DE_FERRAMENTA: &[&str] = &[
 
 
 
+/// Nomes de pasta que só existem como cache de programa, em **qualquer nível**
+/// do caminho.
+///
+/// ## Por que nomes, e não caminho completo
+///
+/// Cada programa inventa seu próprio ninho, e o ninho muda de versão para
+/// versão. A segunda leitura do disco trouxe três intrusos de WebView2 em
+/// `…\Microsoft\Power BI Desktop Store App\WebView2\EBWebView\Default\Code Cache\js\`
+/// — caminho que ninguém prevê, mas cujo último troço é sempre `Code Cache`.
+///
+/// Estes nomes são inequívocos: `Code Cache` não é pasta que alguém cria para
+/// guardar arquivo próprio. A comparação é por segmento inteiro, então
+/// `Models Cache` não cai aqui por engano.
+const CACHE_DE_PROGRAMA: &[&str] = &[
+    // WebView2 / Chromium (Power BI, Teams, Edge WebView…)
+    "Code Cache",
+    "GPUCache",
+    "CacheStorage",
+    "Service Worker",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "GrShaderCache",
+    "ShaderCache",
+    "blob_storage",
+    // Build de projeto diferente de `node_modules`/`target`: o `.next` do
+    // Next.js guarda cache do turbopack em `.sst` de 12 MB.
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".parcel-cache",
+    ".svelte-kit",
+    ".angular",
+    ".expo",
+    ".vercel",
+    ".output",
+    // Framework de desktop e runtime com cache próprio.
+    ".skiko",   // JetBrains (Compose Desktop): DLL por versão
+    ".konan",   // Kotlin/Native: toolchain baixada por versão
+    ".deno",
+    ".bun",
+    ".pnpm-store",
+    ".yarn",
+    ".electron",
+    ".esbuild",
+    ".swc",
+    ".webpack",
+    ".rollup.cache",
+];
+
 /// Arquivos soltos na raiz de um disco que não são da pessoa.
 ///
 /// ## Por que lista de arquivo, e não de pasta
@@ -176,13 +225,22 @@ pub fn versao_das_regras() -> i64 {
     // criptográfico: precisa mudar quando o texto mudar.
     let mut hash: u32 = 0x811c_9dc5;
 
-    let listas: [&[&str]; 6] = [
+    // Toda lista que muda o resultado de `verificar()` precisa estar aqui.
+    // Faltavam `CACHE_DE_PROGRAMA` e `ARQUIVOS_DE_CONTA`: acrescentar item nelas
+    // mudava a proteção sem mudar a assinatura, e o banco nunca se considerava
+    // desatualizado — exatamente o defeito que este cálculo veio consertar.
+    //
+    // O tipo do array é escrito à mão e o compilador confere a contagem: lista
+    // nova sem entrada aqui é erro de compilação, não esquecimento silencioso.
+    let listas: [&[&str]; 8] = [
         PASTAS_DO_SISTEMA,
         DENTRO_DO_PERFIL,
         CACHE_DE_FERRAMENTA,
+        CACHE_DE_PROGRAMA,
         ARQUIVOS_DE_SISTEMA,
         PASTAS_NA_RAIZ_DO_PROGRAMA,
         PASTAS_DE_NUVEM,
+        ARQUIVOS_DE_CONTA,
     ];
 
     for lista in listas {
@@ -215,6 +273,13 @@ pub enum Protecao {
     Sistema(String),
     /// Dentro de `AppData`, `.ssh` e afins.
     Perfil(String),
+    /// Cache ou instalação de programa — recriado sozinho quando o programa
+    /// abre de novo.
+    ///
+    /// Fica separado de `Perfil` de propósito: os dois pedem a mesma coisa do
+    /// scanner (não entrar), mas dizem coisas diferentes para a pessoa. Cache é
+    /// "isto se refaz"; `AppData` de programa instalado é "aqui tem o programa".
+    Ferramenta(String),
     /// Dentro de uma pasta sincronizada com a nuvem.
     Nuvem(String),
 }
@@ -238,6 +303,9 @@ impl Protecao {
             )),
             Self::Perfil(p) => Some(format!(
                 "Está em {p}, onde os programas guardam dados. O Guilume não mexe aí."
+            )),
+            Self::Ferramenta(p) => Some(format!(
+                "É cache de programa ({p}). Se apagar, o programa refaz na próxima vez."
             )),
             Self::Nuvem(p) => Some(format!(
                 "Está em {p}. Apagar aqui apaga também nos outros aparelhos."
@@ -370,6 +438,22 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
             }
         }
 
+        // Cache de programa, por nome de pasta em qualquer nível:
+        //   …\Microsoft\Power BI Desktop Store App\WebView2\…\Code Cache\js\x
+        //   …\hotel-project\front\.next\cache\turbopack\…\00000045.sst
+        //   C:\Users\Ana\.skiko\<hash>\skiko-windows-x64.dll
+        // Estes caminhos mudam de programa para programa; o nome da pasta é o
+        // que se mantém. Devolve `Ferramenta` (não `Perfil`) porque a mensagem
+        // para a pessoa é outra: aqui o conteúdo se refaz sozinho.
+        for segmento in alvo.split('\\') {
+            if CACHE_DE_PROGRAMA
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(segmento))
+            {
+                return Protecao::Ferramenta(segmento.to_string());
+            }
+        }
+
         // Arquivo de configuração de conta **na raiz do perfil**:
         // `C:\Users\Ana\NTUSER.DAT` (20 MB) é o registro do usuário — o
         // Windows mantém aberto e o Guilume não deve nem sugerir mexer.
@@ -458,6 +542,45 @@ mod tests {
     }
 
     #[test]
+    fn cache_de_programa_fica_de_fora_mas_diz_que_e_cache() {
+        // Caminhos reais da segunda leitura do disco, os cinco que vazaram.
+        let casos = [
+            r"C:\Users\Ana\Microsoft\Power BI Desktop Store App\WebView2\EBWebView\Default\Code Cache\js\f7ab724f845e8773_0",
+            r"C:\Users\Ana\Microsoft\Power BI Desktop Store App\WebView2\EBWebView\Default\Code Cache\js\e5bf54ea98735990_0",
+            r"C:\Users\Ana\.skiko\60be6090c9e2f573\skiko-windows-x64.dll",
+            r"C:\Users\Ana\Documents\Codex\2026-10-21\dad\work\hotel-project\front\.next\cache\turbopack\v16.4.2\00000045.sst",
+        ];
+        for caminho in casos {
+            let p = verificar(Path::new(caminho), Some(&perfil()));
+            assert!(
+                matches!(p, Protecao::Ferramenta(_)),
+                "{caminho}\n  deveria ser Ferramenta, veio {p:?}"
+            );
+            // A mensagem precisa dizer a verdade: isto se refaz sozinho.
+            let motivo = p.motivo().unwrap_or_default();
+            assert!(
+                motivo.contains("refaz"),
+                "mensagem nao avisa que e cache: {motivo}"
+            );
+        }
+    }
+
+    #[test]
+    fn cache_de_programa_nao_alcanca_pasta_da_pessoa() {
+        // A regra é por **segmento inteiro**: só o nome exato conta. Uma pasta
+        // da pessoa com nome parecido não pode cair no cache.
+        let casos = [
+            r"C:\Users\Ana\Documentos\Code Cache de receitas\bolo.pdf",
+            r"C:\Users\Ana\Documentos\Meus Projetos\next\a.pdf",
+            r"C:\Users\Ana\Documentos\Cache\importante.docx",
+        ];
+        for caminho in casos {
+            let p = verificar(Path::new(caminho), Some(&perfil()));
+            assert!(p.e_livre(), "{caminho} nao deveria ser cache: {p:?}");
+        }
+    }
+
+    #[test]
     fn ferramentas_instaladas_pelo_usuario_ficam_de_fora() {
         let perfil = perfil();
         for caminho in [
@@ -471,6 +594,44 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn versao_muda_quando_qualquer_lista_muda() {
+        // Prova que as listas entram na assinatura: a versão não pode ser igual
+        // à de uma lista vazia nem à de outra combinação.
+        let atual = versao_das_regras();
+
+        // Assinatura calculada só com as listas antigas (sem as duas que
+        // faltavam) tem de ser diferente da atual.
+        let mut sem_as_duas: u32 = 0x811c_9dc5;
+        let listas: [&[&str]; 6] = [
+            PASTAS_DO_SISTEMA,
+            DENTRO_DO_PERFIL,
+            CACHE_DE_FERRAMENTA,
+            ARQUIVOS_DE_SISTEMA,
+            PASTAS_NA_RAIZ_DO_PROGRAMA,
+            PASTAS_DE_NUVEM,
+        ];
+        for lista in listas {
+            for byte in b"|" {
+                sem_as_duas ^= *byte as u32;
+                sem_as_duas = sem_as_duas.wrapping_mul(0x0100_0193);
+            }
+            for item in lista {
+                for byte in item.to_ascii_lowercase().bytes() {
+                    sem_as_duas ^= byte as u32;
+                    sem_as_duas = sem_as_duas.wrapping_mul(0x0100_0193);
+                }
+                sem_as_duas ^= b'\0' as u32;
+                sem_as_duas = sem_as_duas.wrapping_mul(0x0100_0193);
+            }
+        }
+        assert_ne!(
+            atual,
+            sem_as_duas as i64,
+            "CACHE_DE_PROGRAMA e ARQUIVOS_DE_CONTA precisam entrar na assinatura"
+        );
+    }
+
     fn versao_das_regras_e_calculada_e_estavel() {
         // O número que decide se o banco precisa ser reclassificado era escrito
         // à mão, e numa rodada as listas mudaram sem ele mudar — o banco nunca

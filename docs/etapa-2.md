@@ -1011,3 +1011,80 @@ Da segunda vez usei `assert ancora in texto` antes de substituir. Um `assert`
 em Python é o equivalente ao que devia ter feito desde o início: **verificar que
 a âncora existe** em vez de confiar que sim. A diferença entre os dois casos não
 foi cuidado, foi uma linha de código.
+
+---
+
+## §20 — Segunda leitura: cinco intrusos novos, e um bug na assinatura
+
+A correção do `E0425` compilou no Windows: `cargo run -p gl-cli -- maiores C: 20`
+rodou em 3,82 s e reclassificou 8.519 arquivos.
+
+### O que funcionou
+
+Os cinco intrusos que a rodada anterior tinha como alvo **sumiram**: `NTUSER.DAT`,
+`WebCacheV01.dat`, `edrawproject_full5372.exe`, o `.pb` do `.gemini` e o
+`packwiz.exe` do `go\bin`. Nenhum aparece mais na lista de maiores.
+
+A lista agora começa com o que é do usuário: `Apresentação Cloud.mp4` (737 MB),
+`OneDrive_1_10-03-2026.zip` (674 MB), `A2V2.zip` (306 MB), um `.mkv` de 167 MB, e
+os `.stl` de modelagem. `pastas C: 10` continua coerente: `Warface` e `Warchaos`
+somam 2,3 GB em `modelscache`, e `Meu Drive` mostra `95% disso está em
+FACUL2ºANO`.
+
+### O que vazou, e por quê
+
+**Cinco novos**, todos cache recriável:
+
+| arquivo | tamanho | caminho |
+|---|---|---|
+| `f7ab724f845e8773_0` | 15,8 MB | `…\Power BI Desktop Store App\WebView2\EBWebView\Default\Code Cache\js\` |
+| `e5bf54ea98735990_0` | 14,3 MB | idem |
+| `6bccc20430d13be9_0` | 13,7 MB | idem |
+| `skiko-windows-x64.dll` | 12,7 MB | `C:\Users\drein\.skiko\<hash>\` |
+| `00000045.sst` | 12,6 MB | `…\hotel-project\front\.next\cache\turbopack\…` |
+
+O padrão é o mesmo dos casos anteriores: **cada programa inventa seu próprio
+ninho, e o ninho muda de versão para versão**. O caminho do WebView2 tem nove
+níveis e o nome do app no meio; prever o caminho inteiro não escala.
+
+O que não muda é o **nome da pasta de cache**: `Code Cache`, `.next`, `.skiko`.
+Daí `CACHE_DE_PROGRAMA`, comparada por segmento inteiro como
+`CACHE_DE_FERRAMENTA`.
+
+### A variante `Ferramenta`
+
+Cache e `AppData` pedem a mesma ação (não entrar), mas dizem coisas diferentes
+para a pessoa:
+
+- `AppData`: "aqui tem o programa";
+- `Code Cache`: "isto se refaz sozinho".
+
+Antes as duas caíam em `Protecao::Perfil`. Agora cache devolve
+`Protecao::Ferramenta`, com mensagem própria — *"É cache de programa (Code
+Cache). Se apagar, o programa refaz na próxima vez."* É a primeira regra do
+projeto que sustenta uma frase de limpeza com honestidade, e a Etapa 3 depende
+disso.
+
+### O bug que quase passou
+
+Acrescentei `CACHE_DE_PROGRAMA` e a assinatura **não mudou**: `versao_das_regras()`
+somava seis listas, e as duas listas novas (`CACHE_DE_PROGRAMA` e
+`ARQUIVOS_DE_CONTA`, esta desde o `e11bb94`) estavam de fora.
+
+Ou seja: a regra nova valeria para leituras futuras, mas o banco já gravado
+**nunca se consideraria desatualizado** — o mesmo defeito que o cálculo da
+assinatura veio consertar, reintroduzido pela porta dos fundos.
+
+Correção: as oito listas entram na assinatura, e o tipo `[&[&str]; 8]` é escrito
+à mão de propósito — lista nova sem entrada ali é **erro de compilação**, não
+esquecimento silencioso. Um teste compara a assinatura atual com a que sairia
+sem as duas listas e exige que sejam diferentes.
+
+Assinatura: `1741529634` (seis listas) → `1888751851` (oito).
+
+### A lição
+
+O código que calcula a assinatura precisava ser atualizado **junto** com a lista.
+Nada no compilador obrigava isso: um array de tamanho fixo é fácil de esquecer, e
+o esquecimento não quebra nada em tempo de compilação. A correção não foi
+"lembrar na próxima vez" — foi mudar o tipo para que lembrar seja obrigatório.

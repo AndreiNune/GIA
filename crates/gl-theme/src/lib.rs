@@ -1,11 +1,11 @@
-//! # dm-theme — tema da GUI do Guilume
+//! # gl-theme — tema da GUI do Guilume
 //!
 //! Tradução fiel do sistema de design usado no protótipo web
 //! (`apps/prototype/src/theme/tokens.css`). A ideia é simples: **um** conjunto
 //! de nomes semânticos ([`tokens::Tokens`]) e duas paletas ([`palette`]).
 //!
 //! ```no_run
-//! use dm_theme::{Theme, ThemeMode};
+//! use gl_theme::{Theme, ThemeMode};
 //!
 //! let mut theme = Theme::new(ThemeMode::Escuro);
 //! // dentro do update():

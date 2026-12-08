@@ -1,0 +1,18 @@
+[package]
+name = "gl-cli"
+description = "Linha de comando do Guilume (diagnóstico e automação)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "guilume"
+path = "src/main.rs"
+
+[dependencies]
+gl-core.workspace = true
+gl-platform.workspace = true
+gl-store.workspace = true

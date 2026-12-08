@@ -3,7 +3,7 @@
 //! O conteúdo real de cada página é implementação da Etapa 5. Aqui ficam os
 //! metadados (título, cabeçalho, subtítulo) para o shell já ficar coerente.
 
-use dm_theme::Theme;
+use gl_theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {

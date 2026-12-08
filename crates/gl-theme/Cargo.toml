@@ -1,0 +1,11 @@
+[package]
+name = "gl-theme"
+version.workspace = true
+edition.workspace = true
+description = "Tokens de design e temas claro/escuro do Guilume para egui"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+egui.workspace = true
+
+[dev-dependencies]

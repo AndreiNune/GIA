@@ -9,7 +9,7 @@
 //! O protótipo web em `apps/prototype` é a referência de comportamento; este
 //! binário deve chegar lá componente a componente.
 
-use dm_theme::{Theme, ThemeMode, Trust};
+use gl_theme::{Theme, ThemeMode, Trust};
 
 mod pages;
 
@@ -58,7 +58,7 @@ impl eframe::App for GuilumeApp {
             .frame(egui::Frame::none().fill(self.theme.tokens().bg_deep))
             .show(ctx, |ui| {
                 let (rail_rect, sidebar_rect, main_rect) =
-                    dm_theme::widgets::shell_columns(ui, &self.theme);
+                    gl_theme::widgets::shell_columns(ui, &self.theme);
 
                 self.rail(ui, rail_rect);
                 self.sidebar(ui, sidebar_rect);
@@ -172,13 +172,13 @@ impl GuilumeApp {
         child.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("Guilume")
-                    .size(dm_theme::tokens::metrics::FS_LG)
+                    .size(gl_theme::tokens::metrics::FS_LG)
                     .strong()
                     .color(t.text),
             );
             ui.label(
                 egui::RichText::new("ALPHA")
-                    .size(dm_theme::tokens::metrics::FS_2XS)
+                    .size(gl_theme::tokens::metrics::FS_2XS)
                     .strong()
                     .color(t.text_faint),
             );
@@ -213,10 +213,10 @@ impl GuilumeApp {
                 ],
             ),
         ] {
-            dm_theme::widgets::section_label(&mut child, &self.theme, group);
+            gl_theme::widgets::section_label(&mut child, &self.theme, group);
             for (page, icon, label) in items {
                 let selected = self.page == page;
-                if dm_theme::widgets::nav_item(&mut child, &self.theme, icon, label, selected) {
+                if gl_theme::widgets::nav_item(&mut child, &self.theme, icon, label, selected) {
                     self.page = page;
                 }
             }
@@ -237,15 +237,15 @@ impl GuilumeApp {
             .show(&mut f, |ui| {
                 ui.label(
                     egui::RichText::new("C: · SSD NVMe")
-                        .size(dm_theme::tokens::metrics::FS_XS)
+                        .size(gl_theme::tokens::metrics::FS_XS)
                         .color(t.text_soft),
                 );
                 ui.add_space(4.0);
-                dm_theme::widgets::bar(ui, &self.theme, 0.77, None, false);
+                gl_theme::widgets::bar(ui, &self.theme, 0.77, None, false);
                 ui.add_space(2.0);
                 ui.label(
                     egui::RichText::new("393,8 GB usados · 118,3 GB livres")
-                        .size(dm_theme::tokens::metrics::FS_2XS)
+                        .size(gl_theme::tokens::metrics::FS_2XS)
                         .color(t.text_muted),
                 );
             });
@@ -284,17 +284,17 @@ impl GuilumeApp {
         );
         tb.label(
             egui::RichText::new("Guilume  ›  ")
-                .size(dm_theme::tokens::metrics::FS_SM)
+                .size(gl_theme::tokens::metrics::FS_SM)
                 .color(t.text_muted),
         );
         tb.label(
             egui::RichText::new(self.page.title())
-                .size(dm_theme::tokens::metrics::FS_SM)
+                .size(gl_theme::tokens::metrics::FS_SM)
                 .strong()
                 .color(t.text),
         );
         tb.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            dm_theme::widgets::trust_pill(ui, &self.theme, Trust::Admin);
+            gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Admin);
             ui.add_space(8.0);
             ui.add(
                 egui::TextEdit::singleline(&mut String::new())
@@ -309,31 +309,31 @@ impl GuilumeApp {
                 .max_rect(body.shrink2(egui::vec2(20.0, 20.0)))
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        dm_theme::widgets::section_label(&mut main, &self.theme, "Painel");
+        gl_theme::widgets::section_label(&mut main, &self.theme, "Painel");
         main.label(
             egui::RichText::new(self.page.heading())
-                .size(dm_theme::tokens::metrics::FS_2XL)
+                .size(gl_theme::tokens::metrics::FS_2XL)
                 .strong()
                 .color(t.text),
         );
         main.add_space(6.0);
         main.label(
             egui::RichText::new(self.page.sub())
-                .size(dm_theme::tokens::metrics::FS_SM)
+                .size(gl_theme::tokens::metrics::FS_SM)
                 .color(t.text_muted),
         );
         main.add_space(18.0);
 
-        dm_theme::widgets::alert(
+        gl_theme::widgets::alert(
             &mut main,
             &self.theme,
-            dm_theme::widgets::Tone::Info,
+            gl_theme::widgets::Tone::Info,
             "Protótipo de interface",
             "As telas completas estão no protótipo web (apps/prototype). Este binário valida o tema em Rust puro.",
         );
         main.add_space(16.0);
 
-        dm_theme::widgets::card(
+        gl_theme::widgets::card(
             &mut main,
             &self.theme,
             self.page.title(),
@@ -341,15 +341,15 @@ impl GuilumeApp {
             |ui| {
                 ui.label(
                     egui::RichText::new("Etapa 5 do documento: árvore, mapa de blocos, filtros, tarefas com progresso e cartão de consentimento.")
-                        .size(dm_theme::tokens::metrics::FS_SM)
+                        .size(gl_theme::tokens::metrics::FS_SM)
                         .color(t.text_soft),
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     let _ = ui.button("Nova varredura");
                     let _ = ui.button("Ver prévia");
-                    dm_theme::widgets::trust_pill(ui, &self.theme, Trust::Verificado);
-                    dm_theme::widgets::trust_pill(ui, &self.theme, Trust::Estimado);
+                    gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Verificado);
+                    gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Estimado);
                 });
             },
         );
@@ -368,7 +368,7 @@ impl GuilumeApp {
         ] {
             sb.label(
                 egui::RichText::new(item)
-                    .size(dm_theme::tokens::metrics::FS_2XS)
+                    .size(gl_theme::tokens::metrics::FS_2XS)
                     .color(t.text_muted),
             );
             sb.add_space(14.0);

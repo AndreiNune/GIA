@@ -1,0 +1,18 @@
+[package]
+name = "gl-store"
+description = "Banco local do Guilume: inventário do disco em SQLite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+gl-core.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+# O exemplo da documentação e os testes usam discos simulados.
+gl-platform.workspace = true
+tempfile = "3"

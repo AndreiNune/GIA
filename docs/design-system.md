@@ -7,7 +7,7 @@ componente conhece cor literal. As paletas abaixo são o **ponto de partida**;
 o restante é derivado em tempo de execução.
 
 * Protótipo web: `apps/prototype/src/theme/tokens.css`
-* Tema egui: `crates/dm-theme/src/palette.rs` + `tokens.rs`
+* Tema egui: `crates/gl-theme/src/palette.rs` + `tokens.rs`
 * Mostruário interativo: rota **Sistema de design** no protótipo
 
 ---
@@ -97,7 +97,7 @@ Escura — dourado:
 
 ## 5. Componentes e mapa web → egui
 
-| Componente | protótipo (`apps/prototype/src`) | egui (`crates/dm-theme/src/widgets.rs`) |
+| Componente | protótipo (`apps/prototype/src`) | egui (`crates/gl-theme/src/widgets.rs`) |
 | --- | --- | --- |
 | shell de 3 colunas | `components/Shell.tsx` | `shell_columns` |
 | item de navegação | `.nav-item` | `nav_item` |
@@ -130,7 +130,7 @@ Quando o usuário escolhe uma cor em Aparência, os tokens `--bg`, `--surface*`,
 dela (mesmo matiz; luminosidade ajustada até o contraste passar). As escalas
 `brand-50…900` acima continuam existindo apenas como referência visual da
 paleta da casa. Implementação: `buildPalette` (protótipo) e
-`tokens_from_accent` (`crates/dm-theme/src/custom.rs`), com testes de
+`tokens_from_accent` (`crates/gl-theme/src/custom.rs`), com testes de
 contraste para seis cores diferentes nos dois modos.
 
 ## 8. Selos de confiança
@@ -151,6 +151,6 @@ mostrar “Estimado” na hora.
 2. Adicionar um token exige atualizar **os três** lugares: `tokens.css`,
    `palette.rs` e a tabela de `Tokens` em `tokens.rs`.
 3. Há teste automático de contraste nas duas versões
-   (`cargo test -p dm-theme`). Se um token novo quebrar leitura, o teste falha.
+   (`cargo test -p gl-theme`). Se um token novo quebrar leitura, o teste falha.
 4. A rota **Sistema de design** mostra as duas paletas lado a lado — é o
    lugar de conferir antes de abrir PR.

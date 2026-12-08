@@ -43,5 +43,5 @@ src/
 Cores: a paleta da casa fica em `src/theme/tokens.css`, mas **toda cor em uso
 vem de `buildPalette`** (`src/lib/appearance.tsx`), que deriva a paleta da cor
 escolhida pelo usuário. Não use cor literal em componente. Se mexer na lógica
-de derivação, ajuste também `crates/dm-theme/src/custom.rs` — há testes de
+de derivação, ajuste também `crates/gl-theme/src/custom.rs` — há testes de
 contraste nos dois lados.

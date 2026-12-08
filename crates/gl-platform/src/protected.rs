@@ -1,0 +1,208 @@
+//! Pastas protegidas — o que o Guilume **nunca** toca.
+//!
+//! "Protegida" aqui não é permissão do Windows nem pasta de sistema: é a lista
+//! de lugares em que uma ação automática não deve nem sugerir mudança, porque o
+//! risco de quebrar o computador ou perder dado é alto.
+//!
+//! ## A lista
+//!
+//! * pastas do sistema (`Windows`, `Program Files`, `ProgramData`…);
+//! * pasta de programas instalados do usuário (`AppData`);
+//! * pontos de restauração e a lixeira;
+//! * pastas de sincronização em nuvem, quando o usuário não pediu explicitamente
+//!   para incluí-las (uma limpeza ali apaga o arquivo em todos os aparelhos).
+//!
+//! ## Regra
+//!
+//! A verificação é por **prefixo de caminho**, comparando sem diferenciar
+//! maiúsculas (o Windows também não diferencia), e sempre com separador no fim
+//! para que `C:\Windows10Upgrade` não seja confundida com `C:\Windows`.
+
+use std::path::{Path, PathBuf};
+
+/// Locais protegidos, em caminho completo.
+const PASTAS_DO_SISTEMA: &[&str] = &[
+    r"C:\Windows",
+    r"C:\Program Files",
+    r"C:\Program Files (x86)",
+    r"C:\ProgramData",
+    r"C:\Recovery",
+    r"C:\$Recycle.Bin",
+    r"C:\System Volume Information",
+    r"C:\PerfLogs",
+    r"C:\Boot",
+    r"C:\EFI",
+];
+
+/// Subpastas do perfil do usuário que entram na proteção.
+const DENTRO_DO_PERFIL: &[&str] = &[
+    "AppData",
+    "Application Data",
+    "Local Settings",
+    ".ssh",
+    ".gnupg",
+];
+
+/// Pastas de sincronização — protegidas salvo pedido explícito.
+const PASTAS_DE_NUVEM: &[&str] = &[
+    r"OneDrive",
+    r"Dropbox",
+    r"Google Drive",
+    r"iCloudDrive",
+];
+
+/// Resultado da verificação.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Protecao {
+    /// Caminho livre para entrar na organização.
+    Livre,
+    /// Dentro de uma pasta do sistema.
+    Sistema(String),
+    /// Dentro de `AppData`, `.ssh` e afins.
+    Perfil(String),
+    /// Dentro de uma pasta sincronizada com a nuvem.
+    Nuvem(String),
+}
+
+impl Protecao {
+    /// `true` quando a ação é permitida.
+    pub fn e_livre(&self) -> bool {
+        matches!(self, Self::Livre)
+    }
+
+    /// Motivo, em linguagem de uso — é o texto que a interface mostra quando
+    /// o item aparece marcado na lista.
+    pub fn motivo(&self) -> Option<String> {
+        match self {
+            Self::Livre => None,
+            Self::Sistema(p) => Some(format!(
+                "Está em {p}, uma pasta do sistema. O Guilume não mexe aí."
+            )),
+            Self::Perfil(p) => Some(format!(
+                "Está em {p}, onde os programas guardam dados. O Guilume não mexe aí."
+            )),
+            Self::Nuvem(p) => Some(format!(
+                "Está em {p}. Apagar aqui apaga também nos outros aparelhos."
+            )),
+        }
+    }
+}
+
+/// Verifica se o caminho está protegido.
+///
+/// `perfil` é a pasta do usuário (`C:\Users\Ana`); passe `None` quando não
+/// souber, e só as pastas do sistema serão consideradas.
+pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
+    let alvo = normalizar(caminho);
+
+    for sistema in PASTAS_DO_SISTEMA {
+        if dentro_de(&alvo, sistema) {
+            return Protecao::Sistema((*sistema).to_string());
+        }
+    }
+
+    if let Some(perfil) = perfil {
+        let perfil = normalizar(perfil);
+        for sub in DENTRO_DO_PERFIL {
+            let pasta = format!("{perfil}\\{sub}");
+            if dentro_de(&alvo, &pasta) {
+                return Protecao::Perfil(pasta);
+            }
+        }
+        for nuvem in PASTAS_DE_NUVEM {
+            let pasta = format!("{perfil}\\{nuvem}");
+            if dentro_de(&alvo, &pasta) {
+                return Protecao::Nuvem(pasta);
+            }
+        }
+    }
+
+    Protecao::Livre
+}
+
+/// Caminhos que o Guilume **pode** ler mesmo quando estão protegidos: a
+/// interface mostra o tamanho da pasta `Windows` em "Meus espaços", só não
+/// oferece limpá-la.
+pub fn pode_ler(caminho: &Path) -> bool {
+    !normalizar(caminho).is_empty()
+}
+
+fn normalizar(caminho: &Path) -> String {
+    caminho
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn dentro_de(alvo: &str, pasta: &str) -> bool {
+    let pasta = pasta.trim_end_matches('\\').to_lowercase();
+    alvo == pasta || alvo.starts_with(&format!("{pasta}\\"))
+}
+
+/// Atalho para quem já tem o perfil resolvido.
+pub fn pasta_do_usuario() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn perfil() -> PathBuf {
+        PathBuf::from(r"C:\Users\Ana")
+    }
+
+    #[test]
+    fn pasta_do_sistema_e_protegida() {
+        let p = verificar(Path::new(r"C:\Windows\System32\drivers"), Some(&perfil()));
+        assert!(matches!(p, Protecao::Sistema(_)));
+    }
+
+    #[test]
+    fn prefixo_parecido_nao_engana() {
+        // C:\Windows10Upgrade não é C:\Windows
+        let p = verificar(Path::new(r"C:\Windows10Upgrade\backup.bin"), Some(&perfil()));
+        assert_eq!(p, Protecao::Livre);
+    }
+
+    #[test]
+    fn appdata_e_protegida() {
+        let p = verificar(
+            Path::new(r"C:\Users\Ana\AppData\Local\Temp\x.tmp"),
+            Some(&perfil()),
+        );
+        assert!(matches!(p, Protecao::Perfil(_)));
+    }
+
+    #[test]
+    fn nuvem_tem_aviso_proprio() {
+        let p = verificar(
+            Path::new(r"C:\Users\Ana\OneDrive\Fotos\2024\praia.jpg"),
+            Some(&perfil()),
+        );
+        assert!(matches!(p, Protecao::Nuvem(_)));
+        assert!(p.motivo().unwrap().contains("outros aparelhos"));
+    }
+
+    #[test]
+    fn documentos_do_usuario_e_livre() {
+        let p = verificar(Path::new(r"C:\Users\Ana\Documentos\nota.pdf"), Some(&perfil()));
+        assert!(p.e_livre());
+        assert_eq!(p.motivo(), None);
+    }
+
+    #[test]
+    fn compara_sem_ligar_para_maiusculas_e_barra() {
+        let p = verificar(Path::new("c:/program files/App/x.dll"), Some(&perfil()));
+        assert!(matches!(p, Protecao::Sistema(_)));
+    }
+
+    #[test]
+    fn sem_perfil_ainda_protege_o_sistema() {
+        let p = verificar(Path::new(r"C:\Program Files\x"), None);
+        assert!(matches!(p, Protecao::Sistema(_)));
+    }
+}

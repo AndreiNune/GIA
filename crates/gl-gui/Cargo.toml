@@ -1,0 +1,15 @@
+[package]
+name = "gl-gui"
+version.workspace = true
+edition.workspace = true
+description = "GUI do Guilume em Rust puro (egui/eframe)"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "guilume-gui"
+path = "src/main.rs"
+
+[dependencies]
+gl-theme.workspace = true
+eframe.workspace = true
+egui.workspace = true

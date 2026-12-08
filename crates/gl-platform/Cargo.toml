@@ -1,0 +1,20 @@
+[package]
+name = "gl-platform"
+description = "O que depende do Windows: discos, caminhos e pastas protegidas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Só as features usadas. Se o build reclamar de feature inexistente, remova a
+# linha indicada — as funções do `win.rs` vivem em `Win32_Storage_FileSystem`.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",          # tipos base (HANDLE, BOOL)
+    "Win32_Storage_FileSystem",  # GetLogicalDrives, GetDiskFreeSpaceExW, …
+] }
+
+[dependencies]
+gl-core.workspace = true

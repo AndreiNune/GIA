@@ -9,7 +9,7 @@ casa** como ponto de partida, e o usuário troca tudo o que é dele:
 * modo claro / escuro, com uma cor guardada para cada modo.
 
 Protótipo: `apps/prototype/src/lib/appearance.tsx` + `src/theme/color.ts`.
-Rust: `crates/dm-theme/src/custom.rs`.
+Rust: `crates/gl-theme/src/custom.rs`.
 
 ---
 
@@ -35,7 +35,7 @@ Isso está testado nas duas pontas:
 
 * `apps/prototype` — a paleta é aplicada como variáveis CSS na hora, então a
   prévia é o próprio resultado;
-* `cargo test -p dm-theme` — `qualquer_cor_resulta_em_acao_legivel_nos_dois_modos`,
+* `cargo test -p gl-theme` — `qualquer_cor_resulta_em_acao_legivel_nos_dois_modos`,
   `texto_em_cima_da_acao_fica_legivel`, `texto_principal_sempre_contrasta_com_o_fundo`.
 
 ## 2. O que o usuário controla

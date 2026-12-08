@@ -1088,3 +1088,65 @@ O código que calcula a assinatura precisava ser atualizado **junto** com a list
 Nada no compilador obrigava isso: um array de tamanho fixo é fácil de esquecer, e
 o esquecimento não quebra nada em tempo de compilação. A correção não foi
 "lembrar na próxima vez" — foi mudar o tipo para que lembrar seja obrigatório.
+
+---
+
+## §21 — O compilador pegou dois erros que eu deveria ter evitado
+
+O commit `2e18a8f` não compilou. Dois erros, os dois meus, os dois triviais:
+
+```
+error[E0004]: non-exhaustive patterns: `MotivoDePular::CacheDePrograma` not covered
+  --> crates\gl-scanner\src\lib.rs:94
+warning: duplicated attribute
+warning: function `versao_das_regras_e_calculada_e_estavel` is never used
+```
+
+### 1. O `match` que não cobria a variante nova
+
+Acrescentei `MotivoDePular::CacheDePrograma` e tratei o `match` em
+`filtro.rs` — mas esqueci o `Contagem::mais` em `lib.rs`, que também faz
+`match` exaustivo sobre o mesmo enum. Faltava o campo, o braço e a entrada em
+`para_vetor`.
+
+O compilador pegou na hora. O problema não foi o erro, foi o **ciclo**: eu
+editei, mandei, o usuário compilou no Windows, voltou com o erro. Uma ida e
+volta para descobrir uma variante não coberta.
+
+`verify` estrutural agora cobre isso: lê os enums do projeto, e quando um `match`
+sobre variável tipada não tem `_`, confere se todas as variantes aparecem.
+
+A primeira versão **errava**: procurava por variantes citadas no corpo, e
+acusou `match entrada` — que é sobre `Result` e só menciona
+`MotivoDePular::SemAcesso` dentro de um braço. A correção foi olhar o **tipo
+declarado** da variável (`motivo: MotivoDePular`), não o que aparece no corpo.
+Provado reintroduzindo o erro real: aponta `lib.rs:94`, exatamente onde o
+`rustc` apontou.
+
+### 2. O `#[test]` duplicado, e o atributo órfão
+
+Ao inserir o teste novo, a âncora que eu usei era `#[test]\n fn
+versao_das_regras...` — e o `#[test]` do texto de substituição duplicou o
+atributo. Pior: o atributo original ficou na função errada, então a função
+antiga **parou de rodar** e virou código morto sem ninguém notar.
+
+Isso não é o bug do `str.replace` silencioso (a âncora existia). É o vizinho
+dele: substituir texto que inclui **contexto que já está no lugar**. Regra nova:
+quando a âncora começa com um atributo ou com uma linha que já deveria
+existir, procurar a âncora **depois** dela, não incluí-la na substituição.
+
+Conferência que faltou e agora fiz: `grep -c '#\[test\]'` igual a
+`grep -c 'fn .*() {'` dentro do módulo de testes. 18 e 18.
+
+### O que fica
+
+Duas lições diferentes, e nenhuma é "ter mais cuidado":
+
+- variante nova em enum exige varrer **todos** os `match` exaustivos — agora é
+  checagem automática;
+- atributo de teste conta como estrutura, não como texto de enfeite — duplicar
+  um `#[test]` não gera erro, gera um teste que não roda. O compilador só
+  avisou de `dead_code` de raspão.
+
+O compilador é o juiz final. Mas duas idas e voltas por erros que uma checagem
+de dez linhas pega é desperdício de tempo do usuário.

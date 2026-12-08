@@ -242,6 +242,13 @@ if (retratoJson) {
       `leitura cobre só ${Math.round(proporcao * 100)}% do disco e a tela não avisa`,
     );
   }
+  // O aviso já mandou rodar `guilume ler C: tudo`, um comando que não existe
+  // (o `ler` ignora argumentos extras em silêncio). Instrução que manda fazer
+  // algo impossível é pior que nenhuma: a pessoa tenta, não acontece nada e
+  // ela acha que o programa está quebrado.
+  if (/ler C: tudo/.test(textoEspacos)) {
+    failures.push("a tela manda rodar `guilume ler C: tudo`, que não existe");
+  }
   if (/[0-9]+ dia\(s\)/.test(textoEspacos)) {
     failures.push("a tela mostrou `dia(s)` em vez de `dias` — texto de máquina");
   }

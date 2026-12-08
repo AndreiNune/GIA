@@ -136,8 +136,9 @@ export function ArvoreDoDisco() {
             <div className="tiny faint">
               O Guilume leu {formatBytes(raiz.total)} ({Math.round(porcentagemCatalogada * 100)}%
               do disco em uso). Os outros {formatBytes(Math.max(0, usado - raiz.total))} estão em
-              pastas que a leitura não alcançou — rode{" "}
-              <span className="mono">guilume ler C: tudo</span> para incluir as do sistema.
+              pastas que a leitura não alcançou — Windows, Program Files e dados de programas. O
+              Guilume não entra nelas de propósito: o que está ali não pode ser apagado por você, e
+              somar isso em “o que dá para liberar” seria mentira.
             </div>
           )}
         </div>

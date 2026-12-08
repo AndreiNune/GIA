@@ -751,15 +751,33 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         format_size(retrato.arvore.total)
     );
     if !retrato.arvore.caminho.is_empty() {
-        println!(
-            "  {} livre de {} no disco{}",
+        let mut linha = format!(
+            "  {} livre de {} no disco",
             format_size(retrato.disco.livre),
-            format_size(retrato.disco.total),
-            match idade_em_dias(retrato.disco.visto_em) {
-                0 => String::new(),
-                dias => format!(" (medido há {dias} dia(s))"),
-            }
+            format_size(retrato.disco.total)
         );
+        // `dia(s)` é texto de máquina. A janela já não mostra isso.
+        match idade_em_dias(retrato.disco.visto_em) {
+            0 => {}
+            1 => linha.push_str(" (medido há 1 dia)"),
+            dias => linha.push_str(&format!(" (medido há {dias} dias)")),
+        }
+        println!("{linha}");
+
+        // O número acima é o que foi *lido*, não o que o disco tem. Sem esta
+        // linha, `34,9 GB` num disco de 239 GB parece um disco quase vazio —
+        // e a diferença parece sumida, não intocada de propósito.
+        let usado = retrato.disco.total.saturating_sub(retrato.disco.livre);
+        let lido = retrato.arvore.total;
+        if usado > 0 && lido < usado {
+            let fora = usado.saturating_sub(lido);
+            println!(
+                "  Fora da leitura: {} ({}%) — Windows, Program Files e dados de programas,\n\
+                 \x20 que o Guilume não abre de propósito: não são seus para apagar.",
+                format_size(fora),
+                (fora as f64 / usado as f64 * 100.0).round() as u64
+            );
+        }
     }
     Ok(())
 }

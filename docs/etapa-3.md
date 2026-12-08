@@ -341,3 +341,55 @@ junto. O comando ainda não imprime progresso durante a montagem; com 0,07 s
 não faz falta, mas se a árvore voltar a ficar lenta o usuário vai ver a mesma
 tela silenciosa de antes. Uma linha de progresso seria mais honesta que o
 silêncio.
+
+## §5 — O comando que a tela mandava rodar não existia
+
+Quem abria a árvore com a leitura cobrindo 15% do disco lia isto:
+
+> rode `guilume ler C: tudo` para incluir as do sistema.
+
+O comando não existe. `ler` recebe o disco e **ignora o resto dos argumentos**
+em silêncio — nada de erro, nada de aviso. Pior: não haveria como implementá-lo
+como prometido, porque `Filtro::avaliar` devolve `MotivoDePular::Sistema` para
+`C:\Windows` sem consultar nenhuma opção. Pastas do sistema são puladas
+**sempre**, e por um bom motivo: somar 42 GB de `Windows` em "espaço que dá
+para liberar" seria mentira.
+
+Ou seja, a instrução mandava a pessoa fazer algo impossível, e o programa não
+dizia que era impossível — só não fazia. A pessoa tentava, não acontecia nada,
+e concluía que o programa estava quebrado.
+
+A tela agora explica a **razão**, em vez de prometer um caminho que não há. E o
+smoke ganhou uma checagem que falha se o texto `ler C: tudo` voltar a aparecer:
+instrução falsa é pior que instrução nenhuma.
+
+### O mesmo problema no terminal
+
+O `retrato` imprimia:
+
+```
+  44.430 pastas catalogadas
+  34,9 GB em arquivos · maior pasta: C:\Users
+  3,2 GB livre de 239,1 GB no disco
+```
+
+Três números certos e uma conclusão errada. `34,9 GB` num disco de 239 GB
+sugere um disco quase vazio. O que faltava era a linha que fecha a conta:
+
+```
+  Fora da leitura: 201,0 GB (85%) — Windows, Program Files e dados de programas,
+   que o Guilume não abre de propósito: não são seus para apagar.
+```
+
+`34,9 + 201,0 = 235,9 GB`, que é exatamente o usado do disco (`239,1 − 3,2`).
+O número passa a ter onde se encaixar.
+
+De passagem, a mesma linha tinha `(medido há 3 dia(s))` — o `dia(s)` que a
+janela já não mostrava. Agora o terminal escreve `dia` e `dias`.
+
+### O padrão
+
+É o terceiro problema desta etapa que não era de conta, e sim de **texto**: a
+mensagem "0 pastas" (§2), a soma dupla que gerava um número plausível (§3) e a
+instrução impossível (§5). Nenhum quebrava o programa. Todos faziam a pessoa
+entender a situação errada — e o custo disso é a confiança no resto.

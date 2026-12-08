@@ -179,3 +179,82 @@ Testes novos em `gl-store`:
 de propósito, para exercitar o caso real) e
 `arvore_dos_arquivos_vem_ordenada_por_caminho` (a filha antes da mãe é o que
 impede o bug do §23 pelo outro lado).
+
+---
+
+## §3 — 63,3 GB num disco de 239 GB: a soma dupla
+
+Com a derivação funcionando, o comando respondeu:
+
+```
+44.430 pastas catalogadas
+63,3 GB em arquivos · maior pasta: C:\Users
+```
+
+44.430 pastas está certo. `63,3 GB` não.
+
+### A aritmética
+
+A rodada anterior, sem pastas, dizia `34,9 GB`. Esta diz `63,3 GB`, com o mesmo
+banco e nenhum arquivo novo.
+
+**63,3 = 34,9 + 28,4.** O mesmo conteúdo, contado duas vezes.
+
+### A causa
+
+Duas fontes de verdade para a mesma pergunta:
+
+| quem | como decidia "onde este arquivo está" |
+|---|---|
+| `arvore_dos_arquivos` | pelo **caminho** (`C:\Users\Ana\a.txt` → `C:\Users\Ana`) |
+| `bytes_soltos_na_raiz` | por **`pasta_id IS NULL`** |
+
+A tabela `pastas` estava vazia quando o banco foi gravado, então `pasta_id` é
+`NULL` em quase todos os arquivos. Para `bytes_soltos_na_raiz`, aquilo era "tudo
+solto na raiz": 34,9 GB. Para a árvore, os mesmos arquivos estavam dentro de
+pastas: 28,4 GB. A raiz somava os dois.
+
+Reproduzido em SQLite com quatro arquivos: método antigo dava **1,67 GB** para um
+conjunto de **0,85 GB**; método novo fecha em 0,85 GB.
+
+### A correção
+
+`bytes_soltos_na_raiz` passou a usar a **mesma** regra da árvore —
+`pasta_de(caminho).is_none()`. Duas fontes para a mesma pergunta sempre acabam
+discordando; a saída é ter uma.
+
+### O defeito permanente que estava por baixo
+
+O `ON CONFLICT(volume_id, caminho) DO UPDATE` de `gravar_itens` atualizava nome,
+tamanho, data — e **não** `pasta_id` nem `protegido`.
+
+Consequência: quem leu o disco com a tabela `pastas` vazia ficava com `NULL` em
+tudo, e **reler o disco nunca consertava**. O defeito era permanente, e nem
+`guilume ler C:` nem `guilume ler C: tudo` resolveriam.
+
+Provado em SQLite, dois estados:
+
+```
+SEM a correção: pasta_id=None  pastas.tamanho=0     ← não consertou
+COM a correção: pasta_id=1     pastas.tamanho=1000  ← consertou
+```
+
+O gatilho `arquivos_ajustam_na_pasta` já tratava `UPDATE OF pasta_id`: ele move a
+soma de uma pasta para a outra. Faltava só a coluna ser reescrita.
+
+### Testes novos
+
+- `arquivo_nao_e_contado_duas_vezes_entre_pasta_e_raiz` — monta o banco antigo
+  (`DELETE FROM pastas` + `pasta_id = NULL`) e exige que a soma das pastas mais
+  os soltos dê exatamente o total dos arquivos;
+- `arquivo_solto_na_raiz_entra_na_conta` — o outro lado: `C:\setup.exe` precisa
+  aparecer, senão a árvore fica menor que o disco;
+- `reler_o_disco_conserta_pasta_id_nulo` — relê e exige `pasta_id` preenchido.
+
+### A lição
+
+`63,3 GB` era um número plausível. Não passava do tamanho do disco, não era
+negativo, não quebrava nada. Só estava errado por um fator de dois.
+
+O que o pegou não foi um teste, foi a **comparação entre duas execuções**. Um
+número sozinho não denuncia erro; dois números da mesma coisa, sim.

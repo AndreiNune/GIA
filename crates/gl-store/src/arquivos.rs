@@ -85,6 +85,13 @@ impl Db {
                         tamanho       = excluded.tamanho,
                         modificado_em = excluded.modificado_em,
                         aberto_em     = COALESCE(excluded.aberto_em, arquivos.aberto_em),
+                        -- `pasta_id` e `protegido` também: quem leu o disco quando a
+                        -- tabela `pastas` ainda estava vazia ficou com `NULL` em
+                        -- tudo, e sem estas duas linhas reler o disco nunca
+                        -- consertaria. O gatilho `arquivos_ajustam_na_pasta`
+                        -- cuida de mover a soma de uma pasta para a outra.
+                        pasta_id      = excluded.pasta_id,
+                        protegido     = excluded.protegido,
                         lido_em       = excluded.lido_em",
                 )
                 .map_err(erro)?;
@@ -257,23 +264,53 @@ impl Db {
     /// Bytes e quantidade de arquivos **soltos na raiz** do disco.
     ///
     /// `C:\pagefile.sys`, `C:\setup.exe`: arquivos que não estão em pasta
-    /// nenhuma. `pastas_do_disco` não os devolve (não têm pasta) e
-    /// `pastas_calculadas` os descarta de propósito. Sem esta consulta eles
-    /// sumiriam do total da árvore, e o número da tela ficaria menor que o
-    /// disco real — erro que ninguém nota, porque continua plausível.
+    /// nenhuma. Sem esta conta eles sumiriam do total da árvore, e o número da
+    /// tela ficaria menor que o disco — erro que ninguém nota, porque continua
+    /// plausível.
     ///
-    /// A distinção é `pasta_id IS NULL`: a gravação guarda `NULL` exatamente
-    /// quando `pasta_de` não acha pai, que é o caso da raiz.
+    /// ## Por que pelo caminho, e não por `pasta_id IS NULL`
+    ///
+    /// A primeira versão usava `pasta_id IS NULL`. Parece certo — a gravação
+    /// guarda `NULL` quando `pasta_de` não acha pai —, mas parte do banco foi
+    /// gravada quando a tabela `pastas` estava vazia, e ali `pasta_id` é `NULL`
+    /// em **todos** os arquivos.
+    ///
+    /// Resultado: `bytes_soltos_na_raiz` dizia que os 34,9 GB do disco estavam
+    /// soltos na raiz, enquanto `arvore_dos_arquivos` punha os mesmos arquivos
+    /// dentro de pastas pelo caminho. A árvore somava os dois e o total virava
+    /// 63,3 GB num disco de 239 GB — cada arquivo contado duas vezes.
+    ///
+    /// O caminho é a única fonte de verdade: é a mesma regra que a árvore usa.
+    /// Duas fontes para a mesma pergunta sempre acabam discordando.
     pub fn bytes_soltos_na_raiz(&self, volume_id: i64) -> Result<(u64, u64)> {
-        self.conn()
-            .query_row(
-                "SELECT COALESCE(SUM(tamanho), 0), COUNT(*)
-                   FROM arquivos
-                  WHERE volume_id = ?1 AND pasta_id IS NULL",
-                [volume_id],
-                |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+        // `pasta_de` devolve `None` para `C:\setup.exe` e para `C:`; a
+        // comparação em SQL seria outra regra para a mesma coisa. Uma
+        // varredura de caminho custa o mesmo que a da árvore e não pode
+        // discordar dela.
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT caminho, tamanho FROM arquivos
+                  WHERE volume_id = ?1 AND tipo <> 'pasta'",
             )
-            .map_err(erro)
+            .map_err(erro)?;
+        let linhas = stmt
+            .query_map([volume_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+            })
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro)?;
+
+        let mut bytes = 0u64;
+        let mut quantos = 0u64;
+        for (caminho, tamanho) in linhas {
+            if pasta_de(&caminho.replace('/', "\\")).is_none() {
+                bytes += tamanho;
+                quantos += 1;
+            }
+        }
+        Ok((bytes, quantos))
     }
 
     /// Todas as pastas de um disco, da mais rasa para a mais funda.
@@ -818,6 +855,108 @@ mod tests {
 
         // A raiz do disco não é pasta e não pode aparecer.
         assert!(!caminhos.contains(&"C:"), "a raiz virou pasta: {caminhos:?}");
+    }
+
+    #[test]
+    fn arquivo_nao_e_contado_duas_vezes_entre_pasta_e_raiz() {
+        // O bug que fez o total virar 63,3 GB num disco de 239 GB.
+        //
+        // Sequência real: o banco foi gravado quando a tabela `pastas` estava
+        // vazia, então `pasta_id` é NULL em todos os arquivos. A árvore derivada
+        // punha os arquivos dentro de pastas pelo caminho, e
+        // `bytes_soltos_na_raiz` — que olhava `pasta_id IS NULL` — dizia que os
+        // mesmos arquivos estavam soltos na raiz. Somados: cada byte duas vezes.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[
+                item("grande.zip", 700_000, r"Meu Drive\FACUL"),
+                item("filme.mp4", 80_000, r"Downloads"),
+            ],
+        )
+        .unwrap();
+
+        // Simula o banco antigo: `pastas` vazia e `pasta_id` NULL em tudo.
+        {
+            let conn = db.conn_raw();
+            conn.execute("DELETE FROM pastas", []).unwrap();
+            conn.execute("UPDATE arquivos SET pasta_id = NULL", []).unwrap();
+        }
+
+        let arvore = db.arvore_dos_arquivos(v).unwrap();
+        let (soltos, quantos_soltos) = db.bytes_soltos_na_raiz(v).unwrap();
+
+        let soma_pastas: u64 = arvore.iter().map(|p| p.bytes).sum();
+        let total_na_arvore = soma_pastas + soltos;
+        let soma_dos_arquivos = 700_000 + 80_000;
+
+        assert_eq!(
+            quantos_soltos, 0,
+            "nenhum destes arquivos está na raiz do disco"
+        );
+        assert_eq!(
+            total_na_arvore, soma_dos_arquivos,
+            "cada byte tem de ser contado uma vez só: pastas {soma_pastas} + soltos {soltos}"
+        );
+    }
+
+    #[test]
+    fn arquivo_solto_na_raiz_entra_na_conta() {
+        // O outro lado: `C:\setup.exe` não tem pasta e precisa aparecer, senão
+        // o total da árvore fica menor que o disco.
+        let (mut db, v) = banco_com_disco();
+        let solto = ArquivoNovo {
+            caminho: r"C:\setup.exe".into(),
+            nome: "setup.exe".into(),
+            kind: EntryKind::Programa,
+            tamanho: 7_500_000,
+            modificado_em: 1_700_000_000,
+            aberto_em: None,
+        };
+        db.gravar_itens(v, &[solto, item("nota.pdf", 1_000, "Documents")])
+            .unwrap();
+
+        let (soltos, quantos) = db.bytes_soltos_na_raiz(v).unwrap();
+        assert_eq!((soltos, quantos), (7_500_000, 1), "só o setup.exe está solto");
+    }
+
+    #[test]
+    fn reler_o_disco_conserta_pasta_id_nulo() {
+        // Quem leu o disco com a tabela `pastas` vazia ficou com `pasta_id` NULL
+        // em tudo. O `ON CONFLICT DO UPDATE` não atualizava a coluna, então
+        // reler o disco NUNCA consertava — o defeito era permanente.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("nota.pdf", 1_000, "Documents")])
+            .unwrap();
+        db.conn_raw()
+            .execute("UPDATE arquivos SET pasta_id = NULL", [])
+            .unwrap();
+
+        let nulos: i64 = {
+            let conn = db.conn_raw();
+            conn.query_row(
+                "SELECT COUNT(*) FROM arquivos WHERE pasta_id IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(nulos, 1, "cenário montado: um arquivo sem pasta");
+
+        // Reler o mesmo disco, com a mesma regra de agora.
+        db.gravar_itens(v, &[item("nota.pdf", 1_000, "Documents")])
+            .unwrap();
+
+        let ainda_nulos: i64 = {
+            let conn = db.conn_raw();
+            conn.query_row(
+                "SELECT COUNT(*) FROM arquivos WHERE pasta_id IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(ainda_nulos, 0, "a releitura tem de reconectar o arquivo à pasta");
     }
 
     #[test]

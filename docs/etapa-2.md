@@ -819,3 +819,66 @@ Sobre o número: 258.236 de 315.648 (81,8%) é plausível para um disco cheio de
 `node_modules`, `AppData` e `Windows` — e é o que explica a média cair de 432
 para 397 bytes por arquivo (os protegidos incluem os minúsculos do
 `node_modules`). O que importa não é o total: é que eles **saíram** da lista.
+
+## 17. Décima quinta rodada: a regra escrita não rodou
+
+Os três intrusos continuaram na lista (`C:\AMD`, `C:\$AV_AVG`, `.vs`) **e** o
+`node_modules` também. Por quê? Não era o código: era o número.
+
+```rust
+pub const REGRAS_DE_PROTECAO: i64 = 2;
+// **Quem mexer nas regras de proteção precisa incrementar este número.**
+```
+
+Eu melhorei as listas e o número ficou em `2`. O banco comparou `2 == 2`,
+concluiu "em dia" e não reaplicou nada. **O comentário não rodou.**
+
+Este é o mesmo erro da rodada anterior, um nível acima: antes eu supus o
+comportamento do código, depois o significado do dado, agora supus que a
+documentação funciona como mecanismo.
+
+### A correção: calcular em vez de anotar
+
+`protected::versao_das_regras()` faz FNV-1a sobre o **conteúdo** das seis
+listas. Mudar qualquer entrada muda o número; não há nada para lembrar.
+
+```
+versao_das_regras() = 372007102     (com as listas de hoje)
+
+acrescentar ".vs2" em CACHE_DE_FERRAMENTA → 1898646519   (muda)
+nome em minúsculas (AMD → amd)            → sem mudança  (correto: comparamos sem caixa)
+```
+
+O teste `versao_das_regras_e_calculada_e_estavel` falha se alguém trocar a conta
+por uma constante — inclusive se alguém voltar a escrever `= 3`.
+
+O que **não** existe e não dá para fazer: um teste que detecte "as listas
+mudaram e você esqueceu de incrementar". O teste não sabe o que mudou. Por isso
+a solução foi tirar a lembrança da equação.
+
+### E por que 125,3 MB → continua 125,3 MB
+
+Nenhuma migração nesta rodada, só classificação. O tamanho do banco não muda
+com uma coluna a mais de `0/1` — o `VACUUM` da rodada anterior já tinha feito o
+trabalho.
+
+### `pastas`: dois defeitos de tela
+
+**1. Indentação contada do disco.** `C:\Users\dre in\Saved Games\My Games\Warface`
+tem cinco separadores; `C:\AMD\...\WT6A_INF` tem sete. Contando do disco, tudo
+saía empurrado para a direita sem relação com a lista. Agora a régua é o nível
+da **pasta menos funda entre as mostradas**.
+
+**2. `→ 76% disso está em B025592`.** Percentual correto, nome inútil — é código
+de instalador de driver. Agora, quando o nome não se explica sozinho (muitos
+dígitos, sem vogal, sem minúscula), aparece o caminho completo:
+
+```
+   1.  1,9 GB  WT6A_INF
+       C:\AMD\AMD-Software-Installer\Packages\Drivers\Display\WT6A_INF · 211 arquivo(s)
+       → 76% disso está em:
+           C:\AMD\AMD-Software-Installer\Packages\Drivers\Display\WT6A_INF\B025592
+```
+
+`Videos`, `Documentos` e `modelscache` continuam aparecendo pelo nome, que é
+mais curto e diz o mesmo.

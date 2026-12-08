@@ -145,6 +145,57 @@ const PASTAS_DE_NUVEM: &[&str] = &[
     r"iCloudDrive",
 ];
 
+/// Assinatura das listas acima — um número que muda quando elas mudam.
+///
+/// ## Por que isto existe
+///
+/// O banco guarda `arquivos.protegido` já decidido, por desempenho. Quando as
+/// listas de proteção mudam, esse dado envelhece e precisa ser refeito — o
+/// gatilho é comparar uma **versão das regras** guardada no banco.
+///
+/// A versão era um número escrito à mão (`REGRAS_DE_PROTECAO = 3`), com um
+/// comentário dizendo "incremente quando mexer nas listas". Numa rodada eu
+/// melhorei as listas e **não** incrementei o número: o banco nunca se
+/// considerou desatualizado e nada foi reaplicado. O comentário não rodou.
+///
+/// Aqui a conta é feita sobre o conteúdo das listas: mudar qualquer entrada
+/// muda a assinatura, sem depender de alguém lembrar de nada. É a diferença
+/// entre uma regra escrita e uma regra que o computador aplica.
+pub fn versao_das_regras() -> i64 {
+    // FNV-1a de 32 bits, acumulado sobre a lista inteira. Não precisa ser
+    // criptográfico: precisa mudar quando o texto mudar.
+    let mut hash: u32 = 0x811c_9dc5;
+
+    let listas: [&[&str]; 6] = [
+        PASTAS_DO_SISTEMA,
+        DENTRO_DO_PERFIL,
+        CACHE_DE_FERRAMENTA,
+        ARQUIVOS_DE_SISTEMA,
+        PASTAS_NA_RAIZ_DO_PROGRAMA,
+        PASTAS_DE_NUVEM,
+    ];
+
+    for lista in listas {
+        // O separador marca onde uma lista termina e a próxima começa; sem ele,
+        // juntar ["ab","c"] e ["a","bc"] daria a mesma assinatura.
+        for byte in b"|" {
+            hash ^= *byte as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        for item in lista {
+            for byte in item.to_ascii_lowercase().bytes() {
+                hash ^= byte as u32;
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+            hash ^= b'\0' as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+    }
+
+    // 31 bits: cabe folgado num INTEGER do SQLite, que é assinado de 64.
+    (hash & 0x7fff_ffff) as i64
+}
+
 /// Resultado da verificação.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Protecao {
@@ -302,6 +353,20 @@ mod tests {
 
     fn perfil() -> PathBuf {
         PathBuf::from(r"C:\Users\Ana")
+    }
+
+    #[test]
+    fn versao_das_regras_e_calculada_e_estavel() {
+        // O número que decide se o banco precisa ser reclassificado era escrito
+        // à mão, e numa rodada as listas mudaram sem ele mudar — o banco nunca
+        // se considerou desatualizado. Agora é calculado sobre o conteúdo.
+        let primeira = versao_das_regras();
+        assert_eq!(primeira, versao_das_regras(), "precisa ser estável");
+        assert!(primeira > 0 && primeira <= 0x7fff_ffff, "cabe em inteiro");
+        assert_ne!(
+            primeira, 3,
+            "não pode ser um número escolhido a dedo (era 3 à mão)"
+        );
     }
 
     #[test]

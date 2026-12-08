@@ -391,9 +391,19 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
     lista.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     lista.truncate(quantas);
 
+    // Nível da pasta menos funda entre as mostradas: é a régua da indentação.
+    let nivel_base = lista
+        .iter()
+        .map(|(c, _, _)| c.matches('\\').count())
+        .min()
+        .unwrap_or(0);
+
     println!("Pastas que mais ocupam espaço em {letra}\n");
     for (i, (caminho, bytes, arquivos)) in lista.iter().enumerate() {
-        let profundidade = caminho.matches('\\').count().saturating_sub(1);
+        // Indentação **relativa ao primeiro da lista**, não ao disco: caminhos
+        // como `C:\\Users\\dre in\\Saved Games\\My Games\\Warface` são fundos por
+        // natureza e, contados do disco, empurrariam tudo para a direita.
+        let profundidade = caminho.matches('\\').count().saturating_sub(nivel_base);
         println!(
             "  {:>2}. {:>9}  {}{}",
             i + 1,
@@ -416,11 +426,16 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
         if let Some(filhos) = filhos_por_pai.get(caminho) {
             if let Some((maior, tamanho)) = filhos.iter().max_by_key(|(_, t)| *t) {
                 if *bytes > 0 && *tamanho * 2 >= *bytes {
-                    println!(
-                        "      → {:.0}% disso está em {}",
-                        *tamanho as f64 * 100.0 / *bytes as f64,
-                        nome_da_pasta(maior)
-                    );
+                    let percentual = *tamanho as f64 * 100.0 / *bytes as f64;
+                    let nome = nome_da_pasta(maior);
+                    // Nome técnico (`B025592`, `WT6A_INF`) não diz nada sozinho:
+                    // aí mostra o caminho completo, que ao menos situa.
+                    if nome_explica(&nome) {
+                        println!("      → {percentual:.0}% disso está em {nome}");
+                    } else {
+                        println!("      → {percentual:.0}% disso está em:");
+                        println!("          {maior}");
+                    }
                 }
             }
         }

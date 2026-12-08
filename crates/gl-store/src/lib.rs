@@ -117,7 +117,7 @@ impl Db {
             return Ok(false); // banco vazio não tem classificação para envelhecer
         }
 
-        Ok(migracoes::regras_marcadas(&self.conn)? != migracoes::REGRAS_DE_PROTECAO)
+        Ok(migracoes::regras_marcadas(&self.conn)? != migracoes::regras_atuais())
     }
 
     /// Reclassifica a proteção **só se** as regras mudaram desde a última vez.
@@ -185,7 +185,7 @@ impl Db {
             }
         }
 
-        migracoes::marcar_regras(&self.conn, migracoes::REGRAS_DE_PROTECAO)?;
+        migracoes::marcar_regras(&self.conn, migracoes::regras_atuais())?;
         Ok(mudancas)
     }
 

@@ -35,7 +35,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 windows-sys = "0.52"
 walkdir = "2"
 egui = "0.30"
-eframe = { version = "0.30", default-features = false, features = ["default_fonts"] }
+# `run_native` só existe com um renderizador ligado: `glow` (OpenGL) é o mais
+# leve e o que funciona em máquina modesta. `default_fonts` traz a fonte padrão.
+eframe = { version = "0.30", default-features = false, features = ["default_fonts", "glow"] }
 
 [profile.release]
 lto = "thin"

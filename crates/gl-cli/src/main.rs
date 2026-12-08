@@ -125,7 +125,7 @@ fn diagnosticar() -> Result<()> {
             let db = gl_store::Db::abrir_em(&caminho)?;
             println!(
                 "  Versão        {} · {} em disco",
-                db.versao_esquema(),
+                db.versao_esquema()?,
                 format_size(db.tamanho_em_disco())
             );
             println!("  Discos        {} conhecidos", db.volumes()?.len());

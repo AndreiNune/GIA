@@ -26,13 +26,15 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Guilume",
         options,
-        Box::new(|_cc| Box::new(GuilumeApp::default())),
+        Box::new(|_cc| Ok(Box::new(GuilumeApp::default()))),
     )
 }
 
 pub struct GuilumeApp {
     theme: Theme,
     page: Page,
+    /// Texto do campo de busca (no app final, filtra a lista de arquivos).
+    busca: String,
 }
 
 impl Default for GuilumeApp {
@@ -41,6 +43,7 @@ impl Default for GuilumeApp {
             // A versão escura (preto + dourado) é o padrão, como no protótipo.
             theme: Theme::new(ThemeMode::Escuro),
             page: Page::Painel,
+            busca: String::new(),
         }
     }
 }
@@ -61,7 +64,7 @@ impl eframe::App for GuilumeApp {
         let tema_para_colunas = self.theme.clone();
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(fundo))
+            .frame(egui::Frame::none().fill(fundo))
             .show(ctx, |ui| {
                 let (rail_rect, sidebar_rect, main_rect) =
                     gl_theme::widgets::shell_columns(ui, &tema_para_colunas);
@@ -170,6 +173,10 @@ impl GuilumeApp {
 
     fn sidebar(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let t = self.theme.tokens().clone();
+        // Cópia do tema para os widgets: por dentro dos closures `self` já está
+        // emprestado, e `&self.theme` ao mesmo tempo seria empréstimo duplo.
+        let tema = self.theme.clone();
+        let mut pagina_escolhida = None;
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect.shrink2(egui::vec2(12.0, 0.0)))
@@ -220,11 +227,11 @@ impl GuilumeApp {
                 ],
             ),
         ] {
-            gl_theme::widgets::section_label(&mut child, &self.theme, group);
+            gl_theme::widgets::section_label(&mut child, &tema, group);
             for (page, icon, label) in items {
                 let selected = self.page == page;
-                if gl_theme::widgets::nav_item(&mut child, &self.theme, icon, label, selected) {
-                    self.page = page;
+                if gl_theme::widgets::nav_item(&mut child, &tema, icon, label, selected) {
+                    pagina_escolhida = Some(page);
                 }
             }
             child.add_space(6.0);
@@ -235,8 +242,14 @@ impl GuilumeApp {
             egui::pos2(child.min_rect().left(), rect.bottom() - 92.0),
             egui::pos2(child.min_rect().right(), rect.bottom() - 12.0),
         );
+        // A troca de página só acontece depois dos closures: mexer em `self`
+        // dentro deles seria outro empréstimo duplo.
+        if let Some(p) = pagina_escolhida {
+            self.page = p;
+        }
+
         let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
-        egui::Frame::NONE
+        egui::Frame::none()
             .fill(t.surface_2)
             .stroke(egui::Stroke::new(1.0_f32, t.border))
             .rounding(egui::Rounding::same(10.0))
@@ -248,7 +261,7 @@ impl GuilumeApp {
                         .color(t.text_soft),
                 );
                 ui.add_space(4.0);
-                gl_theme::widgets::bar(ui, &self.theme, 0.77, None, false);
+                gl_theme::widgets::bar(ui, &tema, 0.77, None, false);
                 ui.add_space(2.0);
                 ui.label(
                     egui::RichText::new("393,8 GB usados · 118,3 GB livres")
@@ -260,6 +273,7 @@ impl GuilumeApp {
 
     fn main_area(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let t = self.theme.tokens().clone();
+        let tema = self.theme.clone();
         let topbar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 56.0));
         let status = egui::Rect::from_min_max(
             egui::pos2(rect.left(), rect.bottom() - 30.0),
@@ -301,10 +315,10 @@ impl GuilumeApp {
                 .color(t.text),
         );
         tb.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Admin);
+            gl_theme::widgets::trust_pill(ui, &tema, Trust::Admin);
             ui.add_space(8.0);
             ui.add(
-                egui::TextEdit::singleline(&mut String::new())
+                egui::TextEdit::singleline(&mut self.busca)
                     .hint_text("Buscar arquivos, pastas…")
                     .desired_width(260.0),
             );
@@ -316,7 +330,7 @@ impl GuilumeApp {
                 .max_rect(body.shrink2(egui::vec2(20.0, 20.0)))
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        gl_theme::widgets::section_label(&mut main, &self.theme, "Painel");
+        gl_theme::widgets::section_label(&mut main, &tema, "Painel");
         main.label(
             egui::RichText::new(self.page.heading())
                 .size(gl_theme::tokens::metrics::FS_2XL)
@@ -333,7 +347,7 @@ impl GuilumeApp {
 
         gl_theme::widgets::alert(
             &mut main,
-            &self.theme,
+            &tema,
             gl_theme::widgets::Tone::Info,
             "Protótipo de interface",
             "As telas completas estão no protótipo web (apps/prototype). Este binário valida o tema em Rust puro.",
@@ -342,7 +356,7 @@ impl GuilumeApp {
 
         gl_theme::widgets::card(
             &mut main,
-            &self.theme,
+            &tema,
             self.page.title(),
             Some("mesma grade, mesmos tokens do protótipo"),
             |ui| {
@@ -355,8 +369,8 @@ impl GuilumeApp {
                 ui.horizontal(|ui| {
                     let _ = ui.button("Nova varredura");
                     let _ = ui.button("Ver prévia");
-                    gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Verificado);
-                    gl_theme::widgets::trust_pill(ui, &self.theme, Trust::Estimado);
+                    gl_theme::widgets::trust_pill(ui, &tema, Trust::Verificado);
+                    gl_theme::widgets::trust_pill(ui, &tema, Trust::Estimado);
                 });
             },
         );

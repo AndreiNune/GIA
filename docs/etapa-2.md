@@ -183,3 +183,23 @@ Efeito colateral bom: a contagem "128 pastas não entraram (pastas do sistema)"
 passou a funcionar de verdade. Antes ela teria saído sempre vazia — os testes
 antigos não pegariam isso, porque o filtro de teste não barrava nada. Dois
 testes novos cobrem o caso: **a pasta é podada** e **ela aparece no resumo**.
+
+### Quinta rodada: `gl-gui` e `gl-cli` — a última fila
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `E0432` — `no Trust in the root` | `Trust` existia em `tokens` mas não era reexportado | `pub use tokens::{RadiusRole, Tokens, Trust};` |
+| `E0425` — `run_native` não existe | `eframe` foi declarado com `default-features = false` e **sem renderizador**: `run_native` só existe com `glow` ou `wgpu` | feature `glow` ligada (OpenGL, a mais leve) |
+| `E0599` × 2 — `Frame::NONE` não existe | o atalho é `Frame::NONE` **na 0.31**; na 0.30 é `Frame::none()` | `Frame::none()` |
+| `E0277` — `Result` no `format!` | faltou `?` em `db.versao_esquema()` | `?` |
+
+Prevenção na mesma passada (erros que o compilador ainda não tinha visto):
+
+* `TextEdit::singleline(&mut String::new())` — o temporário morre antes do uso;
+  o campo de busca virou `busca: String` no `GuilumeApp`;
+* **quatro** empréstimos duplos de `&self.theme` dentro de closures que já
+  recebiam `&mut self`: o tema é clonado uma vez por função antes dos closures;
+* a troca de página (`self.page = page`) saiu de dentro do laço de navegação e
+  acontece depois, via variável local — mexer em `self` dentro do closure era
+  o mesmo problema;
+* `run_native` na 0.30 espera criador que devolve `Result`: `Ok(Box::new(...))`.

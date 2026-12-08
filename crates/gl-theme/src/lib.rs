@@ -26,7 +26,7 @@ pub mod widgets;
 
 pub use custom::{tokens_from_accent, Accent, CategoryColor, Look};
 pub use palette::rgb;
-pub use tokens::Tokens;
+pub use tokens::{RadiusRole, Tokens, Trust};
 
 use egui::{Context, Rounding, Stroke, Visuals};
 

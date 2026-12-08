@@ -154,6 +154,27 @@ const CACHE_DE_PROGRAMA: &[&str] = &[
     ".rollup.cache",
 ];
 
+/// Pares de pastas **consecutivos** que só existem como cache de programa.
+///
+/// ## Por que par, e não um nome só
+///
+/// `C:\Users\dre in\Documents\My Games\Core\Saved\Cache\Games\9dbec0be….zip`
+/// (11,4 MB) apareceu na lista: é cache do jogo, com nome embaralhado. Mas
+/// `Cache` sozinho é nome comum demais — pasta chamada `Cache` com arquivo da
+/// pessoa dentro é plausível, e escondê-la seria esconder dado real.
+///
+/// O par `Saved\Cache` não tem esse risco: é a estrutura que o Unreal Engine
+/// cria para todo jogo (`Saved\Cache`, `Saved\Logs`, `Saved\Crashes`).
+/// `Saved\SaveGames` fica **de fora** de propósito: ali está o progresso do
+/// jogador, que é dado da pessoa e não se refaz.
+const CACHE_EM_PAR: &[(&str, &str)] = &[
+    ("saved", "cache"),
+    ("saved", "logs"),
+    ("saved", "crashes"),
+    ("saved", "profiling"),
+    ("binaries", "win64"),
+];
+
 /// Arquivos soltos na raiz de um disco que não são da pessoa.
 ///
 /// ## Por que lista de arquivo, e não de pasta
@@ -186,6 +207,17 @@ const ARQUIVOS_DE_SISTEMA: &[&str] = &[
 ///
 /// Não é regra de segurança (o antivírus cuida disso): é a diferença entre "o
 /// que ocupa o seu disco" e "o que ocupa o disco".
+///
+/// ## O que entra e o que fica de fora
+///
+/// Entra o que um **programa cria sozinho**: pasta de driver (`Intel`, `NVIDIA`,
+/// `AMD` — o instalador descompacta ali e nunca limpa) e cache de instalação do
+/// Office (`C:\Office`, onde o `setup.exe` de 7,5 MB fica esperando ser
+/// reaplicado).
+///
+/// Fica de fora o que pode ser **decisão da pessoa**: `C:\Temp`, `C:\Jogos`,
+/// `C:\Projetos`, `C:\Backup`. São nomes que alguém escreve de propósito, e
+/// esconder arquivo real é pior do que mostrar um intruso.
 const PASTAS_NA_RAIZ_DO_PROGRAMA: &[&str] = &[
     "System Volume Information",
     "Recovery",
@@ -194,6 +226,9 @@ const PASTAS_NA_RAIZ_DO_PROGRAMA: &[&str] = &[
     "Intel",
     "NVIDIA",
     "AMD",
+    // Cache de instalação do Office: `C:\Office\setup.exe` apareceu na lista.
+    // É a pasta que o instalador do Office cria para guardar a origem.
+    "Office",
 ];
 
 /// Pastas de sincronização — protegidas salvo pedido explícito.
@@ -242,6 +277,19 @@ pub fn versao_das_regras() -> i64 {
         PASTAS_DE_NUVEM,
         ARQUIVOS_DE_CONTA,
     ];
+
+    // Os pares entram na assinatura: mudar `CACHE_EM_PAR` muda a proteção, e
+    // o banco precisa saber disso (foi o bug do §20).
+    for (a, b) in CACHE_EM_PAR {
+        for texto in [a, b] {
+            for byte in texto.to_ascii_lowercase().bytes() {
+                hash ^= byte as u32;
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+            hash ^= b'\0' as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+    }
 
     for lista in listas {
         // O separador marca onde uma lista termina e a próxima começa; sem ele,
@@ -454,6 +502,18 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
             }
         }
 
+        // Par de pastas consecutivas: `Saved\Cache`, `Saved\Logs`.
+        // Nome sozinho não serve (`Cache` pode ser pasta da pessoa), mas a
+        // estrutura que o motor do jogo cria é sempre a mesma.
+        let segmentos: Vec<&str> = alvo.split('\\').collect();
+        for par in segmentos.windows(2) {
+            if CACHE_EM_PAR.iter().any(|(a, b)| {
+                par[0].eq_ignore_ascii_case(a) && par[1].eq_ignore_ascii_case(b)
+            }) {
+                return Protecao::Ferramenta(format!(r"{}\{}", par[0], par[1]));
+            }
+        }
+
         // Arquivo de configuração de conta **na raiz do perfil**:
         // `C:\Users\Ana\NTUSER.DAT` (20 MB) é o registro do usuário — o
         // Windows mantém aberto e o Guilume não deve nem sugerir mexer.
@@ -563,6 +623,52 @@ mod tests {
                 "mensagem nao avisa que e cache: {motivo}"
             );
         }
+    }
+
+    #[test]
+    fn cache_do_jogo_fica_de_fora_mas_progresso_do_jogador_nao() {
+        // `…\Documents\My Games\Core\Saved\Cache\Games\<hash>.zip` (11,4 MB)
+        // apareceu na lista: é cache do jogo, com nome embaralhado.
+        let cache = verificar(
+            Path::new(r"C:\Users\Ana\Documents\My Games\Core\Saved\Cache\Games\9dbec0be9e6e4b7891444c2e3c3ef982.zip"),
+            Some(&perfil()),
+        );
+        assert!(matches!(cache, Protecao::Ferramenta(_)), "veio {cache:?}");
+
+        // O progresso do jogador fica em `Saved\SaveGames` — isso **é** dado da
+        // pessoa e não se refaz. Não pode ser escondido pelo par `Saved\Cache`.
+        let progresso = verificar(
+            Path::new(r"C:\Users\Ana\Documents\My Games\Core\Saved\SaveGames\profile.sav"),
+            Some(&perfil()),
+        );
+        assert!(progresso.e_livre(), "veio {progresso:?}");
+
+        // E `Cache` sozinho, fora do par, é nome comum: não pode esconder.
+        let parecido = verificar(
+            Path::new(r"C:\Users\Ana\Documents\Cache\importantissimo.docx"),
+            Some(&perfil()),
+        );
+        assert!(parecido.e_livre(), "veio {parecido:?}");
+    }
+
+    #[test]
+    fn instalador_na_raiz_do_disco_fica_de_fora_mas_o_do_usuario_nao() {
+        // `C:\Office\setup.exe` — pasta que o instalador do Office cria.
+        let office = verificar(Path::new(r"C:\Office\setup.exe"), Some(&perfil()));
+        assert!(!office.e_livre(), "veio {office:?}");
+
+        // `C:\Users\Ana\setup.exe` (7,5 MB) É do usuário: ele baixou e deixou
+        // ali. Esconder isso seria esconder a decisão de apagar um instalador
+        // que ele mesmo pôs no disco. Nome repetido não é sinal suficiente.
+        let meu = verificar(Path::new(r"C:\Users\Ana\setup.exe"), Some(&perfil()));
+        assert!(meu.e_livre(), "veio {meu:?}");
+
+        // Nem instalador dentro de pasta da pessoa.
+        let instalador = verificar(
+            Path::new(r"C:\Users\Ana\Downloads\setup.exe"),
+            Some(&perfil()),
+        );
+        assert!(instalador.e_livre(), "veio {instalador:?}");
     }
 
     #[test]

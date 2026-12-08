@@ -253,6 +253,27 @@ impl Protecao {
 pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
     let alvo = normalizar(caminho);
 
+    // O perfil é resolvido **uma vez, no topo**, antes de qualquer regra que
+    // dependa dele.
+    //
+    // Antes isto acontecia no meio da função, e a regra de "outra conta" usava
+    // a variável antes de ela existir (erro de compilação no Windows). Resolver
+    // no topo elimina a classe inteira: regra nova não tem como pegar um valor
+    // que ainda não foi calculado, porque ele já está calculado.
+    //
+    // `pasta_do_usuario()` é usada quando ninguém informa o perfil: a gravação
+    // chama `verificar(caminho, None)`, e sem perfil o `AppData` deixa de ser
+    // protegida — foi assim que quatro cópias de `codex.exe` apareceram na
+    // lista de maiores.
+    let perfil_do_sistema = pasta_do_usuario();
+    let perfil = perfil
+        .or(perfil_do_sistema.as_deref())
+        // `USERPROFILE` vazio é possível (serviço, container, ambiente
+        // quebrado) e tornaria `c:\\users\\` — que é **todas** as contas —
+        // uma "conta que não é a do dono". Com o filtro, perfil vazio é o
+        // mesmo que perfil desconhecido, e só as regras absolutas valem.
+        .filter(|p| !p.as_os_str().is_empty());
+
     for sistema in PASTAS_DO_SISTEMA {
         if dentro_de(&alvo, sistema) {
             return Protecao::Sistema((*sistema).to_string());
@@ -295,7 +316,7 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
     //
     // Apagar arquivo de outra conta pode quebrar o perfil de quem usa aquele
     // computador, e o Guilume não tem como saber se aquela conta está em uso.
-    if let Some(dono) = perfil.or(dono_do_sistema.as_deref()) {
+    if let Some(dono) = perfil {
         let dono = normalizar(dono);
         if let Some(resto) = alvo.strip_prefix(r"c:\users\") {
             let conta = resto.split('\\').next().unwrap_or("");
@@ -305,20 +326,24 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
                 .split('\\')
                 .next()
                 .unwrap_or("");
-            if !conta.is_empty() && !conta.eq_ignore_ascii_case(dono_da_conta) {
+            // Sem saber quem é o dono, não há como dizer que a conta é de
+            // outra pessoa: nesse caso a função não afirma nada.
+            if !dono_da_conta.is_empty()
+                && !conta.is_empty()
+                && !conta.eq_ignore_ascii_case(dono_da_conta)
+            {
                 return Protecao::Perfil(format!("C:\\Users\\{conta}"));
             }
         }
     }
 
-    // O perfil também é usado para decidir `AppData` de um arquivo **fora** do
-    // perfil informado. A primeira filtragem de `maiores` deixou passar quatro
-    // cópias de `codex.exe` em `C:\Users\dre in\.vscode\extensions\...`: a
-    // gravação chama `verificar(caminho, None)` e, sem perfil, `AppData` não é
-    // protegida. Usar o perfil do próprio sistema fecha isso para o uso normal
-    // (não para um disco de outro computador, que é caso raro e explícito).
-    let dono_do_sistema = pasta_do_usuario();
-    let perfil = perfil.or(dono_do_sistema.as_deref());
+    // `C:\Users\Public\…` é compartilhada entre contas e tem instalador de
+    // programa (`\Public\Documents\Edraw\edrawproject_full5372.exe`).
+    // Esta regra **não** depende de saber o perfil do dono: `Public` é de
+    // todos, então vale mesmo quando o perfil é desconhecido.
+    if alvo.starts_with(r"c:\users\public\") {
+        return Protecao::Perfil(r"C:\Users\Public".to_string());
+    }
 
     if let Some(perfil) = perfil {
         let perfil = normalizar(perfil);
@@ -343,13 +368,6 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
             {
                 return Protecao::Perfil(segmento.to_string());
             }
-        }
-
-        // Pastas de conta fora do perfil: `C:\Users\Public\…` é
-        // compartilhada entre contas e tem instalador de programa
-        // (`\Public\Documents\Edraw\edrawproject_full5372.exe`).
-        if alvo.starts_with(r"c:\users\public\") {
-            return Protecao::Perfil(r"C:\Users\Public".to_string());
         }
 
         // Arquivo de configuração de conta **na raiz do perfil**:

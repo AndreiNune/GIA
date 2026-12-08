@@ -195,12 +195,200 @@ def verificar_mut():
     return problemas
 
 
+
+def remover_comentarios(texto):
+    """Troca comentarios por espacos, mantendo as quebras de linha."""
+    saida = []
+    i, n = 0, len(texto)
+    while i < n:
+        if texto.startswith("//", i):
+            j = texto.find("\n", i)
+            j = n if j == -1 else j
+            saida.append(" " * (j - i))
+            i = j
+            continue
+        if texto.startswith("/*", i):
+            profundidade, j = 1, i + 2
+            while j < n and profundidade:
+                if texto.startswith("/*", j):
+                    profundidade += 1
+                    j += 2
+                elif texto.startswith("*/", j):
+                    profundidade -= 1
+                    j += 2
+                else:
+                    j += 1
+            saida.append("".join("\n" if c == "\n" else " " for c in texto[i:j]))
+            i = j
+            continue
+        if texto[i] == '"':
+            j = i + 1
+            while j < n:
+                if texto[j] == "\\":
+                    j += 2
+                    continue
+                if texto[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            saida.append(texto[i:j])
+            i = j
+            continue
+        saida.append(texto[i])
+        i += 1
+    return "".join(saida)
+
+
+def esconder_strings(texto):
+    """Troca o conteudo de literais de texto por espacos.
+
+    Nomes de coluna dentro de SQL (`protegido`, `pasta_id`) e palavras dentro de
+    mensagens nao sao uso de variavel.
+    """
+    saida = []
+    i, n = 0, len(texto)
+    while i < n:
+        if texto[i] == '"':
+            j = i + 1
+            while j < n:
+                if texto[j] == "\\":
+                    j += 2
+                    continue
+                if texto[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            saida.append('"')
+            saida.append("".join("\n" if c == "\n" else " " for c in texto[i + 1:j - 1]))
+            saida.append('"' if j <= n else "")
+            i = j
+            continue
+        saida.append(texto[i])
+        i += 1
+    return "".join(saida)
+
+
+def faixas_de_funcao(texto):
+    """(inicio, fim) do corpo de cada `fn`, em posicao de caractere.
+
+    A checagem de ordem precisa ser **dentro da mesma funcao**: uma variavel
+    `lista` em `maiores()` nao tem nada a ver com `lista` em `pastas()`.
+    Comparar por arquivo deu 138 falsos positivos.
+    """
+    faixas = []
+    for achado in re.finditer(r"\bfn\s+\w+", texto):
+        chave = texto.find("{", achado.end())
+        if chave == -1:
+            continue
+        profundidade = 0
+        j = chave
+        while j < len(texto):
+            if texto[j] == "{":
+                profundidade += 1
+            elif texto[j] == "}":
+                profundidade -= 1
+                if profundidade == 0:
+                    break
+            j += 1
+        faixas.append((chave, j))
+    return faixas
+
+
+def verificar_ordem_declaracao():
+    """Variavel usada antes da linha que a declara, na MESMA funcao.
+
+    Foi o erro de `dono_do_sistema` em `verificar()`: a regra nova referenciava
+    uma variavel declarada mais abaixo no corpo.
+    """
+    problemas = []
+    for caminho in arquivos():
+        bruto = open(caminho, encoding="utf-8").read()
+        # Comentarios fora: o nome aparece em prosa e nao e uso de variavel.
+        # (Strings ficam: `let nome = "texto"` continua sendo declaracao.)
+        # Comentarios E literais de texto viram espaco: o nome em prosa
+        # ("nao do dono do disco") nao e uso de variavel.
+        texto = esconder_strings(remover_comentarios(bruto))
+        for inicio, fim in faixas_de_funcao(texto):
+            corpo = esconder_strings(texto[inicio:fim])
+            linha_base = texto[:inicio].count("\n") + 1
+
+            # Onde cada variavel passa a existir dentro do corpo.
+            linhas_declaracao = {}
+            for achado in re.finditer(
+                r"\blet\s+(?:mut\s+)?([a-z_]\w*)\s*(?::[^=]+)?=", corpo
+            ):
+                # A linha que conta é a do `let` (o valor pode continuar nas
+                # linhas seguintes, como em `let dono = verificar(`).
+                linha = corpo[:achado.start()].count("\n") + 1
+                linhas_declaracao.setdefault(achado.group(1), []).append(linha)
+
+            # `if let Some(x) = ...` declara x — mas SÓ se x for o padrão à
+            # esquerda do `=`. Nomes usados dentro da expressão à direita
+            # (o erro de `dono_do_sistema`) não são declaração.
+            for achado in re.finditer(
+                r"\b(?:if|while)\s+let\s+(?:Some\(|Ok\(|Err\()?\s*([a-z_]\w*)", corpo
+            ):
+                linha = corpo[:achado.start()].count("\n") + 1
+                linhas_declaracao.setdefault(achado.group(1), []).append(linha)
+
+            # Variavel de `for` existe a partir do `for`.
+            for achado in re.finditer(r"\bfor\s+([a-z_]\w*)\s+in\b", corpo):
+                linha = corpo[:achado.start()].count("\n") + 1
+                linhas_declaracao.setdefault(achado.group(1), []).append(linha)
+
+            # Parametros existem desde o inicio.
+            assinatura = texto[max(0, inicio - 400):inicio]
+            for achado in re.finditer(r"\(([^)]*)\)\s*(?:->[^\{]+)?$", assinatura):
+                for parte in achado.group(1).split(","):
+                    nome = parte.strip().split(":")[0].strip()
+                    if re.fullmatch(r"[a-z_]\w*", nome):
+                        linhas_declaracao.setdefault(nome, []).append(0)
+
+            for nome, linhas in linhas_declaracao.items():
+                if 0 in linhas:
+                    continue  # parametro: existe desde o inicio
+                if len(nome) < 2:
+                    # Uma letra aparece em todo lugar (closure, indice, teste).
+                    # O erro que esta checagem existe para pegar usa nome
+                    # descritivo, e ruido faz a ferramenta ser ignorada.
+                    continue
+                primeira = min(linhas)
+
+                for uso in re.finditer(rf"\b{re.escape(nome)}\b", corpo):
+                    linha = corpo[:uso.start()].count("\n") + 1
+                    if linha >= primeira:
+                        break
+                    antes = corpo[max(0, uso.start() - 60):uso.start()]
+                    if re.search(r"\blet\s+(mut\s+)?$", antes):
+                        continue
+                    # `if let ... = f(dono)`: o `=` vem antes do uso.
+                    if antes.count("=") > antes.count(";"):
+                        continue
+                    # `let dono = verificar(` ocupando varias linhas: o uso
+                    # esta dentro do valor da propria declaracao.
+                    if re.search(r"\blet\s+(mut\s+)?[a-z_]\w*\s*(?::[^=]+)?=", antes):
+                        continue
+                    if re.search(r"[.(\[]$", antes):
+                        continue
+                    depois = corpo[uso.end():uso.end() + 4].lstrip()
+                    if depois.startswith(":"):
+                        continue  # campo de struct
+                    problemas.append(
+                        f"{caminho}:{linha_base + linha}: `{nome}` usado antes de ser"
+                        f" declarado (linha {linha_base + primeira})"
+                    )
+                    break
+    return problemas
+
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
         ("escapes em literal", verificar_escapes()),
         ("chamadas nao resolvidas", verificar_chamadas()),
         ("mutabilidade", verificar_mut()),
+        ("ordem de declaracao", verificar_ordem_declaracao()),
     ]
     total = 0
     for nome, problemas in grupos:

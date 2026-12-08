@@ -1150,3 +1150,74 @@ Duas lições diferentes, e nenhuma é "ter mais cuidado":
 
 O compilador é o juiz final. Mas duas idas e voltas por erros que uma checagem
 de dez linhas pega é desperdício de tempo do usuário.
+
+---
+
+## §22 — Parar de perseguir, e o `setup.exe` que ficou de fora de propósito
+
+Terceira leitura. Os cinco caches do §20 sumiram. A lista ficou **limpa até o
+item 15** — 14 dos 15 primeiros são arquivos do usuário: os vídeos, os `.zip` de
+faculdade, os `.stl` de modelagem, o livro do Tanenbaum.
+
+Restaram quatro, de três tipos:
+
+| arquivo | tamanho | onde |
+|---|---|---|
+| `9dbec0be….zip` | 11,4 MB | `…\Documents\My Games\Core\Saved\Cache\Games\` |
+| `6fa16368….zip` | 10,1 MB | idem |
+| `setup.exe` | 7,5 MB | `C:\Office\` |
+| `setup.exe` | 7,5 MB | `C:\Users\drein\` |
+
+### O par, e não o nome
+
+`Cache` sozinho não serve: pasta chamada `Cache` com arquivo da pessoa dentro é
+plausível, e esconder dado real é pior do que mostrar um intruso. O que não tem
+risco é o **par consecutivo** — `Saved\Cache` é estrutura que o Unreal Engine
+cria para todo jogo, junto com `Saved\Logs`, `Saved\Crashes`, `Saved\Profiling`.
+
+`Saved\SaveGames` fica **de fora de propósito**: ali está o progresso do
+jogador. É dado da pessoa, não se refaz, e apagar seria perda de verdade.
+
+### O `setup.exe` que ficou visível
+
+`C:\Users\dre in\setup.exe` **não** foi escondido, e isso é decisão, não
+esquecimento.
+
+O nome `setup.exe` sozinho não é sinal de nada: ele aparece em `Downloads`, em
+`Documentos\Instaladores`, em qualquer pasta que a pessoa escolher. Uma regra
+por nome de arquivo esconderia instalador que o usuário pôs ali de propósito —
+e um instalador de 7,5 MB na pasta do perfil é exatamente o tipo de coisa que a
+pessoa *quer* ver e decidir.
+
+Já `C:\Office` entrou, porque não é escolha de ninguém: é a pasta que o
+instalador do Office cria para guardar a origem.
+
+**A diferença entre os dois é o que separa regra de adivinhação**: pasta na raiz
+do disco com nome de programa é estrutura de instalador; arquivo na pasta do
+usuário com nome comum é decisão da pessoa.
+
+### Sobre o número `480`
+
+A rodada anterior reclassificou 8.519 arquivos; esta, 480. Não é erro: 8.519 foi
+a primeira vez que as oito listas entraram na assinatura (o banco tinha sido
+marcado com seis). As 480 são só os arquivos que `CACHE_DE_PROGRAMA` e
+`ARQUIVOS_DE_CONTA` de fato alcançaram. A reclassificação é idempotente — o
+número alto de uma vez é dívida acumulada, não trabalho repetido.
+
+### O padrão que já dá para nomear
+
+Quatro rodadas de correção, e o formato é sempre o mesmo: **um programa novo,
+um ninho novo**. Cada leitura do disco de uma máquina real traz dois ou três
+caminhos que ninguém previu.
+
+Três rodadas atrás isso parecia caça ao intruso infinita. Agora não é mais:
+
+- a taxa caiu (5 → 4, e os 4 são de 3 tipos, não de 3 programas);
+- o que sobra é o tipo de coisa que **não deve** ser escondida (`setup.exe`);
+- e existe a variante `Ferramenta`, que diz à pessoa "isto se refaz" em vez de
+  fingir que o arquivo não existe.
+
+O limite desta abordagem é honesto: ela reconhece **forma**. Um programa
+desconhecido com nome de pasta inédito sempre vai escapar. A Etapa 3 responde
+outra pergunta — não "isto é de programa?" e sim "isto está repetido, e o que
+acontece se eu apagar?" — e essa não depende de adivinhar nome.

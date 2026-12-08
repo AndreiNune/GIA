@@ -42,6 +42,22 @@ impl Progresso {
         partes.join(" · ")
     }
 
+    /// Só os números, sem o caminho da pasta.
+    ///
+    /// É o que a linha de comando usa a cada 5 segundos: caminho no meio de
+    /// uma lista de números não ajuda a ler o andamento, e ainda quebra a
+    /// linha quando é longo.
+    pub fn resumo_curto(&self) -> String {
+        let mut partes = vec![
+            format!("{} arquivos", milhar(self.arquivos)),
+            gl_core::size::format_size(self.bytes),
+        ];
+        if self.ignorados > 0 {
+            partes.push(format!("{} sem acesso", milhar(self.ignorados)));
+        }
+        partes.join(" · ")
+    }
+
     /// Velocidade média em arquivos por segundo.
     pub fn arquivos_por_segundo(&self, decorrido: Duration) -> u64 {
         let s = decorrido.as_secs_f64();
@@ -116,6 +132,21 @@ mod tests {
         assert!(texto.contains("68,4 GB"));
         assert!(texto.contains("Vídeos"));
         assert!(texto.contains("3 sem acesso"));
+    }
+
+    #[test]
+    fn resumo_curto_nao_leva_caminho() {
+        let p = Progresso {
+            arquivos: 1_500,
+            bytes: 2_000_000,
+            ignorados: 2,
+            pasta_atual: r"C:\Users\Ana\Vídeos".into(),
+            ..Default::default()
+        };
+        let texto = p.resumo_curto();
+        assert!(texto.contains("1.500 arquivos"));
+        assert!(texto.contains("2 MB"));
+        assert!(!texto.contains("Vídeos"));
     }
 
     #[test]

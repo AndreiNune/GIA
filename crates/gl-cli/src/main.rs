@@ -194,17 +194,20 @@ fn ler(letra: &str) -> Result<()> {
     let inicio = std::time::Instant::now();
     let mut ultimo_aviso = std::time::Instant::now();
 
+    // Cada aviso é uma linha própria, de 5 em 5 segundos.
+    //
+    // A primeira versão reescrevia a mesma linha com `\r` e preenchia até 100
+    // colunas. Quando o texto passava da largura do console, o Windows
+    // quebrava a linha e saía aquela sopa de números e caminhos. Uma linha por
+    // aviso é mais simples e sempre legível — inclusive quando a saída vai para
+    // um arquivo de log.
+    println!("Lendo {letra}… (Ctrl+C interrompe sem estragar nada)");
     let resultado = gl_scanner::ler_disco(&mut db, letra, gl_scanner::Filtro::default(), |p| {
-        // Não enche a tela: uma linha a cada segundo.
-        if ultimo_aviso.elapsed() >= std::time::Duration::from_secs(1) {
+        if ultimo_aviso.elapsed() >= std::time::Duration::from_secs(5) {
             ultimo_aviso = std::time::Instant::now();
-            print!("\r  {:<100}", p.resumo());
-            use std::io::Write;
-            let _ = std::io::stdout().flush();
+            println!("  {}", p.resumo_curto());
         }
     })?;
-
-    println!("\r{:<110}", "");
     println!(
         "Disco {} lido em {} segundos.",
         resultado.letra,
@@ -212,9 +215,9 @@ fn ler(letra: &str) -> Result<()> {
     );
     println!(
         "  {} arquivos · {} · {} pastas",
-        resultado.gravados,
+        milhar(resultado.gravados),
         format_size(resultado.resultado.bytes),
-        resultado.resultado.pastas,
+        milhar(resultado.resultado.pastas),
     );
 
     for (motivo, quantidade) in &resultado.resultado.puladas {
@@ -222,6 +225,9 @@ fn ler(letra: &str) -> Result<()> {
             "  {quantidade} pasta(s) não entraram ({})",
             motivo.descricao()
         );
+    }
+    if !resultado.resultado.puladas.is_empty() {
+        println!("\n  Isso é esperado: são pastas que o Guilume não mexe.");
     }
 
     println!("\nJá dá para consultar: guilume maiores {} · guilume buscar <texto>", resultado.letra);
@@ -281,6 +287,19 @@ fn buscar(termo: &str) -> Result<()> {
         println!("\n(mostrando os 50 maiores encontrados)");
     }
     Ok(())
+}
+
+/// `315648` → `"315.648"` (separador de milhar em português).
+fn milhar(n: u64) -> String {
+    let texto = n.to_string();
+    let mut saida = String::with_capacity(texto.len() + texto.len() / 3);
+    for (i, c) in texto.chars().enumerate() {
+        if i > 0 && (texto.len() - i) % 3 == 0 {
+            saida.push('.');
+        }
+        saida.push(c);
+    }
+    saida
 }
 
 fn abrir_banco() -> Result<gl_store::Db> {

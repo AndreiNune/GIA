@@ -296,3 +296,37 @@ apareçam (`LIKE ... AND LIKE ...`). Resultado:
 
 Antes de mandar compilar, rodei uma simulação da função em Python com os 14
 casos dos testes — e ela pegou o `relatorio v2` que eu teria enviado quebrado.
+
+## 9. Primeira leitura real (o número que faltava)
+
+```
+$ guilume ler C:
+Disco C: lido em 87 segundos.
+  315.648 arquivos · 34,9 GB · 47.631 pastas
+  8 pasta(s) não entraram (pastas do sistema)
+  2 pasta(s) não entraram (pastas de dados de programas)
+  1 pasta(s) não entraram (pastas na nuvem)
+  4 pasta(s) não entraram (pastas sem acesso)
+```
+
+**3.629 arquivos por segundo** num disco NTFS com o programa compilado em
+`dev` (sem otimização). Em `--release` a expectativa é 2 a 3 vezes mais.
+
+Duas coisas que a leitura real ensinou e o teste não ensinava:
+
+**1. O progresso saía embaralhado.** Eu reescrevia a mesma linha com `\r` e
+preenchia até 100 colunas. Quando o texto passou da largura do console, o
+Windows quebrou a linha e a saída virou sopa de números e caminhos. Agora é
+**uma linha a cada 5 segundos**, sem o caminho da pasta (que não ajuda a ler o
+andamento e é o que estourava a largura).
+
+**2. Cada arquivo levava dois `stat`.** O laço chamava
+`entrada.metadata()` para contar o tamanho e, logo depois, `ler_item` chamava
+`std::fs::metadata()` de novo para montar o registro. 315 mil idas
+desnecessárias ao sistema de arquivos. Agora os metadados do walkdir são
+reaproveitados — mesma informação, metade das chamadas.
+
+O que os números dizem sobre a Etapa 3: com 315 mil arquivos, calcular
+impressão digital de **todos** levaria horas. O caminho certo é só para
+candidatos (mesmo tamanho, mesmo tipo), e isso precisa de uma coluna de
+tamanho já indexada — que existe.

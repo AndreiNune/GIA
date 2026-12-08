@@ -433,3 +433,59 @@ Essas pastas não existem mais no disco (cache de extensão do editor): o
 Mostrar caminho de pasta do sistema no andamento sugere que o Guilume está
 tentando entrar onde não deve. A pasta mostrada passa a ser a do último
 arquivo lido, que é sempre uma pasta com conteúdo.
+
+## 11. Nono relatório de compilação: três erros, uma lição cada
+
+```
+error: unknown character escape: `U`
+  --> crates\gl-store\src\arquivos.rs:927:43
+927 |  assert_eq!(c.profundidade, 5, "C:\Users\Ana\A\B\C");
+
+error[E0597]: `stmt` does not live long enough
+  --> crates\gl-store\src\arquivos.rs:202:9
+
+error[E0596]: cannot borrow `conn` as mutable
+  --> crates\gl-store\src\migracoes.rs:124:17
+```
+
+**1. Escapes numa mensagem de assert.** Escrevi `"C:\Users\Ana\A\B\C"` para
+uma *mensagem de erro de teste*. O Rust lê `\U`, `\A`, `\B` como escapes
+inválidos. A correção é `r"C:\Users\Ana\A\B\C"` — literal cru.
+
+**2. `E0597` de novo, no mesmo lugar.** O `buscar` (linha ~365) tinha
+`let resultado = …; resultado`. Mas o `maiores` que acabei de reescrever não
+tinha. O compilador aponta linha e dá a correção exata; a lição não é
+decorar, é **copiar o padrão do vizinho que já funciona** em vez de escrever
+de memória.
+
+**3. `&mut conn` num `let conn`.** O teste da migração chamava
+`aplicar(&mut conn)` com `conn` imutável.
+
+### A varredura que devia ter vindo antes
+
+Depois de corrigir, rodei a árvore sintática (`tree_sitter_rust`) sobre todos
+os `.rs` do projeto, separando **literal de texto** de **comentário**, e
+conferi cada barra invertida:
+
+```
+escape inválido em literal: NENHUM
+```
+
+E as duas ocorrências que o grep por regex acusou estavam em comentários
+(`C:\Users\Ana` dentro de `//!` e `///`), onde barra invertida é só barra
+invertida. **Comentário não é código** — foi por isso que a checagem por
+regex quase me fez "consertar" algo que não estava quebrado.
+
+### O que isso revelou de verdade
+
+O erro 1 é de leitura: **mensagem de erro de teste também é código Rust**. Uma
+string com caminho do Windows precisa de literal cru em qualquer posição — no
+valor, no argumento, na mensagem.
+
+Também aproveitei para consertar o que os números do teste anterior mostravam:
+o `codex.exe` aparecia nos maiores porque a gravação chama
+`verificar(caminho, None)` e **sem perfil** o `AppData` não é protegida. O
+`pagefile.sys` (proteção absoluta) saiu, o `.vscode` (proteção por perfil)
+não. Agora `verificar` usa o perfil do próprio sistema quando não recebe
+nenhum — com teste que se apoia em `USERPROFILE` e sai limpo quando não há
+perfil definido.

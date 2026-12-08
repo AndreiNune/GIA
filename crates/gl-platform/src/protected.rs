@@ -101,6 +101,15 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
         }
     }
 
+    // O perfil também é usado para decidir `AppData` de um arquivo **fora** do
+    // perfil informado. A primeira filtragem de `maiores` deixou passar quatro
+    // cópias de `codex.exe` em `C:\Users\dre in\.vscode\extensions\...`: a
+    // gravação chama `verificar(caminho, None)` e, sem perfil, `AppData` não é
+    // protegida. Usar o perfil do próprio sistema fecha isso para o uso normal
+    // (não para um disco de outro computador, que é caso raro e explícito).
+    let dono_do_sistema = pasta_do_usuario();
+    let perfil = perfil.or(dono_do_sistema.as_deref());
+
     if let Some(perfil) = perfil {
         let perfil = normalizar(perfil);
         for sub in DENTRO_DO_PERFIL {
@@ -217,6 +226,22 @@ mod tests {
             ),
             Protecao::Perfil(_)
         ));
+    }
+
+    #[test]
+    fn pasta_de_ferramenta_dentro_do_perfil_e_protegida_mesmo_sem_perfil() {
+        // Caso real: quatro cópias de `codex.exe` apareceram entre os maiores
+        // arquivos do disco porque a gravação chama `verificar(caminho, None)`.
+        let Some(perfil) = pasta_do_usuario() else {
+            return; // sem perfil definido, o teste não tem o que afirmar
+        };
+        let caminho = perfil.join(r".vscode\extensions\x\bin\codex.exe");
+
+        let p = verificar(&caminho, None);
+        assert!(
+            matches!(p, Protecao::Perfil(_)),
+            "pasta de ferramenta do usuário deveria ser protegida, veio {p:?}"
+        );
     }
 
     #[test]

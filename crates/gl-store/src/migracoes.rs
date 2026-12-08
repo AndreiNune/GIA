@@ -96,7 +96,7 @@ mod tests {
         // Este é o caso de quem já rodou `guilume ler C:` antes desta
         // mudança: o banco tem 315 mil linhas e versão 1. A migração 002
         // precisa entrar sem tocar nos arquivos.
-        let conn = Connection::open_in_memory().unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE schema_version (versao INTEGER PRIMARY KEY, aplicada_em INTEGER);",
         )

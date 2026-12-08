@@ -73,9 +73,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn ajuda() {
-    println!(
-        "Guilume — o guia dos seus arquivos\n\
+/// Texto do `ajuda`. Fica fora da função para o teste poder ler.
+const AJUDA: &str = "Guilume — o guia dos seus arquivos\n\
          \n\
          Uso: guilume <comando>\n\
          \n\
@@ -83,15 +82,17 @@ fn ajuda() {
          \x20 volumes              lista os discos e pendrives conectados\n\
          \x20 ler C:               lê o disco e guarda o inventário\n\
          \x20 maiores C: [n]       os n maiores arquivos do disco (20 por padrão)\n\
-         \x20                      acrescente \"tudo\" para incluir pastas do sistema\n\
+         \x20                       acrescente \"tudo\" para incluir pastas do sistema\n\
          \x20 pastas C: [n]        as n pastas que mais ocupam espaço\n\
          \x20 buscar <texto>       procura arquivos pelo nome\n\
          \x20 assuntos             lista os assuntos criados\n\
          \x20 diagnosticar         onde ficam os dados e o estado do banco\n\
          \x20 ajuda                mostra esta mensagem\n\
          \n\
-         A interface gráfica abre pelo atalho do Guilume no menu Iniciar."
-    );
+         A interface gráfica abre pelo atalho do Guilume no menu Iniciar.";
+
+fn ajuda() {
+    println!("{AJUDA}");
 }
 
 fn volumes() -> Result<()> {
@@ -481,6 +482,47 @@ mod testes {
 
         assert_eq!(pasta_acima(r"C:\Users"), None);
         assert_eq!(pasta_acima(r"C:\Users\Ana").as_deref(), Some(r"C:\Users"));
+    }
+
+    #[test]
+    fn ajuda_lista_todos_os_comandos() {
+        // O texto do ajuda é literal: é fácil acrescentar um comando e
+        // esquecer de listar. Este teste confere os dois lados.
+        for comando in [
+            "volumes", "ler", "maiores", "pastas", "buscar", "assuntos", "diagnosticar", "ajuda",
+        ] {
+            assert!(
+                AJUDA.contains(comando),
+                "o comando {comando:?} não aparece no ajuda"
+            );
+        }
+    }
+
+    #[test]
+    fn ajuda_alinha_as_descricoes_na_mesma_coluna() {
+        // Cada linha de comando é "  <comando><espaços><descrição>". Todas as
+        // descrições começam na coluna 23 — um espaço a menos desalinha a
+        // lista na tela do usuário, e isso passa despercebido em revisão.
+        // A linha de continuação ("acrescente \"tudo\"…") não é comando:
+        // é continuação da descrição anterior.
+        let comandos: Vec<&str> = AJUDA
+            .lines()
+            .filter(|l| l.starts_with("  ") && l.trim_start().starts_with(|c: char| c.is_alphabetic()))
+            .filter(|l| !l.contains("acrescente"))
+            .collect();
+
+        assert!(comandos.len() >= 8, "esperava ao menos 8 comandos");
+
+        let colunas: std::collections::BTreeSet<usize> = comandos
+            .iter()
+            .filter_map(|l| l.rfind("  ").map(|p| p + 2))
+            .collect();
+        assert_eq!(
+            colunas,
+            std::collections::BTreeSet::from([23_usize]),
+            "descrições desalinhadas em:\n{}",
+            comandos.join("\n")
+        );
     }
 
     #[test]

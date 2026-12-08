@@ -199,10 +199,14 @@ impl Db {
         parametros.push(rusqlite::types::Value::Integer(limite));
 
         let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
-        stmt.query_map(rusqlite::params_from_iter(parametros), linha_para_arquivo)
+        // `query_map` guarda emprestado o `stmt`: a coleta precisa terminar
+        // antes de a função sair, senão o temporário vive mais que o `stmt`.
+        let resultado = stmt
+            .query_map(rusqlite::params_from_iter(parametros), linha_para_arquivo)
             .map_err(erro)?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro)
+            .map_err(erro);
+        resultado
     }
 
     /// Pastas que mais ocupam espaço, por soma **direta** dos arquivos.
@@ -267,18 +271,20 @@ impl Db {
             )
             .map_err(erro)?;
 
-        stmt.query_map([volume_id], |r| {
-            Ok(PastaNaArvore {
-                caminho: r.get(0)?,
-                profundidade: r.get(1)?,
-                bytes: r.get::<_, i64>(2)? as u64,
-                arquivos: r.get(3)?,
-                protegida: r.get::<_, i32>(4)? != 0,
+        let resultado = stmt
+            .query_map([volume_id], |r| {
+                Ok(PastaNaArvore {
+                    caminho: r.get(0)?,
+                    profundidade: r.get(1)?,
+                    bytes: r.get::<_, i64>(2)? as u64,
+                    arquivos: r.get(3)?,
+                    protegida: r.get::<_, i32>(4)? != 0,
+                })
             })
-        })
-        .map_err(erro)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(erro)
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro);
+        resultado
     }
 
     /// Busca por parte do nome.
@@ -924,7 +930,7 @@ mod tests {
             .unwrap();
         assert_eq!(c.bytes, 10);
         assert_eq!(c.arquivos, 1);
-        assert_eq!(c.profundidade, 5, "C:\Users\Ana\A\B\C");
+        assert_eq!(c.profundidade, 5, r"C:\Users\Ana\A\B\C");
 
         let a = arvore.iter().find(|p| p.caminho.ends_with(r"\A")).unwrap();
         assert_eq!(a.bytes, 0, "pasta que só tem subpasta não soma direto");

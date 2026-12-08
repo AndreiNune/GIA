@@ -637,3 +637,78 @@ supor que todo caminho tem a mesma forma.
 Por isso, todo caminho que passa por aqui agora tem teste das duas pontas: um
 que deve ser barrado e um parecido que **não** deve. Um teste só da ponta
 positiva aceitaria "barrar tudo".
+
+## 15. Décima terceira rodada: o índice estava velho, e isso não é bug de consulta
+
+Três comandos, dois resultados estranhos:
+
+```
+$ guilume diagnosticar
+  Versão 2 · 136,4 MB        (compactou 5,5 MB)
+  Inventário 315.648 arquivos · Média 432 bytes
+
+$ guilume maiores C: 20
+   1. 6,3 GB  pagefile.sys                ← devia estar fora
+   5. 369 MB  codex.exe em .codex\...     ← devia estar fora
+   7. 334 MB  codex.exe em .vscode\...    ← devia estar fora
+
+$ guilume pastas C: 15
+Nenhuma pasta guardada para C:.
+```
+
+**A causa é uma só, e não é a consulta:** `arquivos.protegido` é **decisão
+gravada**, não cálculo na hora. As 315 mil linhas foram classificadas pelas
+regras velhas (antes de `.vscode`, `.codex`, `.rustup`, `pagefile.sys`). O
+código novo está certo; o dado no banco é que é de ontem.
+
+Filtrar por `protegido` na consulta foi decisão de desempenho: reavaliar 315
+mil caminhos a cada `maiores` custaria 1 segundo por clique.
+
+### Como resolver sem reler o disco
+
+Reler custa **87 segundos**. Reclassificar uma coluna custa **1,05 s** (medido
+em SQLite com 315 mil linhas). Então:
+
+1. o banco guarda, em `PRAGMA user_version`, com que regras foi montado
+   (`REGRAS_DE_PROTECAO` em `migracoes.rs`);
+2. quando as regras mudam, esse número muda;
+3. `atualizar_protecao_se_preciso()` compara os dois — leitura de um inteiro no
+   caminho normal — e reclassifica só quando precisa.
+
+Quem mexer nas regras de proteção **precisa incrementar esse número**. Está
+escrito no código, no lugar onde o número vive.
+
+### Medido, não estimado
+
+| Operação | 315 mil linhas |
+| --- | --- |
+| reclassificar proteção | **1,05 s** |
+| `maiores` (com índice de tamanho) | **0,16 s** |
+| `pastas_calculadas` | **0,10 s** |
+| reler o disco inteiro | 87 s |
+
+### `pastas` vazio: o erro de projeto
+
+`pastas` só é preenchida **durante uma leitura**. Quem leu o disco antes da
+migração 002 tem 315 mil arquivos e zero pastas — e o comando respondeu
+"Nenhuma pasta guardada", que é verdade e não ajuda.
+
+Correção: `pastas_calculadas()` agrupa na hora, a partir dos arquivos que já
+estão no banco (0,10 s). A tabela `pastas` continua sendo o caminho rápido da
+interface, mas nenhuma pergunta fica sem resposta por causa dela.
+
+### Duas sobras que os dados reais revelaram
+
+Com as regras novas, sobravam ainda dois intrusos na lista de quem testou:
+
+```
+255,3 MB  ccc2_install.exe   C:\AMD\AMD-Software-Installer\...\ccc2_install.exe
+250,2 MB  2dd96cf043...      C:\Users\drein\.git\objects\05\2dd96cf043...
+```
+
+- `C:\AMD` — instalador de driver deixado na raiz de um disco;
+- `.git` — objeto de repositório, sem nome nem extensão útil, e o mesmo
+  conteúdo aparece duas vezes (objeto + cópia de trabalho).
+
+Ambos entraram em `CACHE_DE_FERRAMENTA`. É o mesmo padrão de sempre: a regra
+cobre a forma comum e a execução real revela a exceção.

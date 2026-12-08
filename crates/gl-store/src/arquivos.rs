@@ -287,6 +287,66 @@ impl Db {
         resultado
     }
 
+    /// Pastas calculadas agora, a partir dos arquivos já guardados.
+    ///
+    /// ## Por que existe, se `pastas` já tem a soma
+    ///
+    /// `pastas` só é preenchida **durante uma leitura** — quem leu o disco com
+    /// uma versão anterior do Guilume tem 315 mil arquivos e zero pastas. A
+    /// primeira execução de `guilume pastas C:` respondeu "nenhuma pasta
+    /// guardada", o que é verdade e não ajuda em nada.
+    ///
+    /// Agrupar na hora custa uma varredura de `arquivos` (~0,3 s para 315 mil
+    /// linhas). Para uma pergunta feita de vez em quando, é barato; a tabela
+    /// `pastas` continua sendo o caminho rápido da interface.
+    pub fn pastas_calculadas(&self, volume_id: i64) -> Result<Vec<PastaGrande>> {
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT caminho, tamanho FROM arquivos
+                  WHERE volume_id = ?1 AND protegido = 0",
+            )
+            .map_err(erro)?;
+
+        let linhas = stmt
+            .query_map([volume_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+            })
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro)?;
+        drop(stmt);
+
+        let mut por_pasta: std::collections::HashMap<String, (u64, i64)> =
+            std::collections::HashMap::new();
+
+        for (caminho, tamanho) in linhas {
+            let normalizado = caminho.replace('/', "\\");
+            let Some(posicao) = normalizado.rfind('\\') else {
+                continue;
+            };
+            let pasta = &normalizado[..posicao];
+            if pasta.is_empty() || pasta.ends_with(':') {
+                continue; // raiz do disco não é pasta
+            }
+            let entrada = por_pasta.entry(pasta.to_string()).or_insert((0, 0));
+            entrada.0 += tamanho;
+            entrada.1 += 1;
+        }
+
+        let mut lista: Vec<PastaGrande> = por_pasta
+            .into_iter()
+            .map(|(caminho, (bytes, arquivos))| PastaGrande {
+                caminho,
+                bytes,
+                arquivos,
+            })
+            .collect();
+
+        lista.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.caminho.cmp(&b.caminho)));
+        Ok(lista)
+    }
+
     /// Busca por parte do nome.
     ///
     /// Quatro decisões que valem registro:

@@ -63,6 +63,39 @@ pub(crate) fn versao(conn: &Connection) -> Result<i64> {
     .map_err(erro)
 }
 
+/// Marca, no banco, com que regras ele foi montado.
+///
+/// ## Por que isto existe
+///
+/// `arquivos.protegido` é **decisão gravada**, não cálculo na hora da consulta:
+/// é o que faz a lista de maiores abrir em milissegundos em vez de reavaliar
+/// 315 mil caminhos. O efeito colateral apareceu na prática — depois de
+/// melhorar as regras de proteção, o índice antigo continuou mostrando
+/// `pagefile.sys` e cinco cópias de `codex.exe`, porque aquelas linhas tinham
+/// sido classificadas pelas regras velhas.
+///
+/// A saída não é reclassificar a cada abertura (seria uma varredura de 315 mil
+/// linhas em cada `diagnosticar`). É comparar um número: se as regras mudaram
+/// desde a última leitura, o índice está desatualizado — e o Guilume diz isso,
+/// em vez de mostrar números errados com cara de certos.
+///
+/// **Quem mexer nas regras de proteção precisa incrementar este número.**
+pub const REGRAS_DE_PROTECAO: i64 = 2;
+
+/// Regras com que este banco foi marcado (`0` quando nunca foi marcado).
+pub(crate) fn regras_marcadas(conn: &Connection) -> Result<i64> {
+    // Salvar o número não é escrever no banco: uma chave em
+    // `PRAGMA user_version` é grátis e não precisa de migração.
+    conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+        .map_err(erro)
+}
+
+/// Grava as regras em uso no banco.
+pub(crate) fn marcar_regras(conn: &Connection, regras: i64) -> Result<()> {
+    conn.pragma_update(None, "user_version", regras)
+        .map_err(erro)
+}
+
 fn erro(e: rusqlite::Error) -> gl_core::Error {
     gl_core::Error::Storage(e.to_string())
 }

@@ -158,6 +158,20 @@ fn diagnosticar() -> Result<()> {
                     db.tamanho_em_disco() / total.max(1) as u64
                 );
             }
+            // Aviso útil: se as regras mudaram desde a última leitura, as
+            // listas usam classificação velha. Não reclassificamos aqui (seria
+            // varredura de 315 mil linhas por diagnóstico); só dizemos o que
+            // fazer.
+            // Corrige na hora em vez de pedir para reler o disco: são 315 mil
+            // linhas, uma coluna, alguns décimos de segundo — muito menos que
+            // os 87 s de uma leitura completa.
+            let corrigidos = db.atualizar_protecao_se_preciso()?;
+            if corrigidos > 0 {
+                println!(
+                    "  Índice        {corrigidos} arquivo(s) reclassificados com as regras atuais"
+                );
+            }
+
             let compactado = db.compactar()?;
             if compactado > 0 {
                 println!("  Compactado    {} liberados agora", format_size(compactado));
@@ -240,6 +254,12 @@ fn ler(letra: &str) -> Result<()> {
             println!("  {}", p.resumo_curto());
         }
     })?;
+
+    // A classificação de proteção é gravada arquivo por arquivo. Aproveitamos
+    // que o índice acabou de ser reescrito para conferir com as regras do
+    // programa atual — aqui a varredura é de graça; em consulta, não seria.
+    let mudancas = db.reclassificar_protecao()?;
+
     println!(
         "Disco {} lido em {} segundos.",
         resultado.letra,
@@ -261,6 +281,11 @@ fn ler(letra: &str) -> Result<()> {
     if !resultado.resultado.puladas.is_empty() {
         println!("\n  Isso é esperado: são pastas que o Guilume não mexe.");
     }
+    if mudancas > 0 {
+        println!(
+            "  {mudancas} arquivo(s) mudaram de situação com as regras atuais (pastas do sistema, cache de ferramenta)."
+        );
+    }
 
     println!("\nJá dá para consultar: guilume maiores {} · guilume buscar <texto>", resultado.letra);
     Ok(())
@@ -273,6 +298,13 @@ fn maiores(letra: &str, quantos: usize, tudo: bool) -> Result<()> {
         println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
         return Ok(());
     };
+
+    // Uma vez só, quando as regras mudaram desde a leitura (ver
+    // `atualizar_protecao_se_preciso`). Depois disso, de graça.
+    let corrigidos = db.atualizar_protecao_se_preciso()?;
+    if corrigidos > 0 {
+        println!("  ({corrigidos} arquivo(s) reclassificados com as regras atuais)\n");
+    }
 
     let lista = db.maiores(disco.id.0, None, 0, quantos, tudo)?;
     if lista.is_empty() {
@@ -306,16 +338,18 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
         return Ok(());
     };
 
-    // Duas perguntas diferentes, dois números diferentes:
+    // Calculado agora, dos arquivos já guardados — não depende de a leitura
+    // ter preenchido a tabela `pastas` (quem leu o disco com uma versão
+    // anterior não tem nada lá).
     //
-    // * `direto` — o que está na pasta, sem subpastas (é como o banco guarda);
-    // * `com_subpastas` — a pasta inteira, somando a árvore.
-    //
-    // Quem pergunta "onde está meu espaço" quer o segundo. Mostrar só o
-    // primeiro daria respostas estranhas do tipo `C:\\Users` com 2 KB.
-    let arvore = db.pastas_do_disco(disco.id.0)?;
+    // O banco dá o que está **direto** em cada pasta. A pergunta da pessoa
+    // inclui as subpastas, e é o `soma_da_arvore` abaixo que faz essa conta.
+    db.atualizar_protecao_se_preciso()?;
+    let arvore = db.pastas_calculadas(disco.id.0)?;
     if arvore.is_empty() {
-        println!("Nenhuma pasta guardada para {letra}. Rode: guilume ler {letra}");
+        println!(
+            "Nenhum arquivo guardado para {letra}. Rode: guilume ler {letra}"
+        );
         return Ok(());
     }
 
@@ -349,13 +383,13 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
 /// Soma a árvore: cada pasta recebe os bytes e a contagem dela **mais** os das
 /// subpastas.
 ///
-/// `pastas_do_disco` devolve ordenado por caminho, e ordem alfabética de
-/// caminho garante que a pasta aparece **antes** das filhas. Percorrendo de
+/// A lista chega ordenada por caminho, e ordem alfabética de caminho garante
+/// que a pasta aparece **antes** das filhas. Percorrendo de
 /// trás para frente, cada pasta já está com o total fechado quando chega a vez
 /// de somar na pasta acima — uma passada só, sem recursão e sem consulta ao
 /// banco por pasta.
 fn soma_da_arvore(
-    arvore: &[gl_store::PastaNaArvore],
+    arvore: &[gl_store::PastaGrande],
 ) -> std::collections::HashMap<String, (u64, i64)> {
     let mut somas: std::collections::HashMap<String, (u64, i64)> = arvore
         .iter()
@@ -440,13 +474,11 @@ mod testes {
 
     use super::*;
 
-    fn pasta(caminho: &str, bytes: u64, arquivos: i64) -> gl_store::PastaNaArvore {
-        gl_store::PastaNaArvore {
+    fn pasta(caminho: &str, bytes: u64, arquivos: i64) -> gl_store::PastaGrande {
+        gl_store::PastaGrande {
             caminho: caminho.into(),
-            profundidade: caminho.matches('\\').count() as i64,
             bytes,
             arquivos,
-            protegida: false,
         }
     }
 

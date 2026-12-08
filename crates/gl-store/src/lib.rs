@@ -101,6 +101,92 @@ impl Db {
         migracoes::versao(&self.conn)
     }
 
+    /// `true` quando as regras de proteção mudaram desde a última leitura.
+    ///
+    /// O índice guarda a classificação de cada arquivo. Quando as regras
+    /// mudam, essa classificação envelhece — e a lista de maiores passa a
+    /// mostrar o que deveria estar oculto. Reclassificar exige percorrer os
+    /// arquivos, o que só é aceitável durante uma leitura do disco.
+    pub fn regras_desatualizadas(&self) -> Result<bool> {
+        let quantos: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM arquivos", [], |r| r.get(0))
+            .map_err(erro_banco)?;
+
+        if quantos == 0 {
+            return Ok(false); // banco vazio não tem classificação para envelhecer
+        }
+
+        Ok(migracoes::regras_marcadas(&self.conn)? != migracoes::REGRAS_DE_PROTECAO)
+    }
+
+    /// Regrava a classificação de proteção de todos os arquivos guardados.
+    ///
+    /// Chamado **durante a leitura do disco**, quando o índice já vai ser
+    /// reescrito de qualquer forma: aí a varredura é de graça. Não chamar em
+    /// consulta nem em abertura do programa.
+    ///
+    /// Devolve quantos arquivos mudaram de situação (para o resumo da leitura).
+    /// Reclassifica só se as regras mudaram desde a última vez.
+    ///
+    /// É o atalho que as consultas usam: de graça quando está em dia (uma
+    /// leitura de `PRAGMA user_version`), e corrige o índice quando não está.
+    /// Sem isto, quem leu o disco com uma versão anterior ficaria com a lista
+    /// de maiores errada até reler o disco inteiro — 87 segundos para corrigir
+    /// uma coluna.
+    pub fn atualizar_protecao_se_preciso(&self) -> Result<u64> {
+        if !self.regras_desatualizadas()? {
+            return Ok(0);
+        }
+        self.reclassificar_protecao()
+    }
+
+    pub fn reclassificar_protecao(&self) -> Result<u64> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, caminho, protegido FROM arquivos")
+            .map_err(erro_banco)?;
+
+        let linhas = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i32>(2)? != 0,
+                ))
+            })
+            .map_err(erro_banco)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro_banco)?;
+        drop(stmt);
+
+        let mut mudancas = 0u64;
+        {
+            let mut atualizar = self
+                .conn
+                .prepare_cached("UPDATE arquivos SET protegido = ?1 WHERE id = ?2")
+                .map_err(erro_banco)?;
+
+            for (id, caminho, era_protegido) in linhas {
+                let agora = !gl_platform::protected::verificar(
+                    std::path::Path::new(&caminho),
+                    None,
+                )
+                .e_livre();
+
+                if agora != era_protegido {
+                    atualizar
+                        .execute(rusqlite::params![agora as i32, id])
+                        .map_err(erro_banco)?;
+                    mudancas += 1;
+                }
+            }
+        }
+
+        migracoes::marcar_regras(&self.conn, migracoes::REGRAS_DE_PROTECAO)?;
+        Ok(mudancas)
+    }
+
     /// Quantos arquivos existem no banco, somando todos os discos.
     pub fn contar_arquivos_total(&self) -> Result<i64> {
         self.conn
@@ -192,6 +278,64 @@ mod tests {
         }
         let db = Db::abrir_em(&caminho).unwrap();
         assert_eq!(db.versao_esquema().unwrap(), migracoes::ULTIMA_VERSAO);
+    }
+
+    #[test]
+    fn reclassificar_corrige_indice_feito_com_regras_antigas() {
+        // O caso real: 315 mil linhas com `protegido` decidido pelas regras
+        // velhas (pagefile.sys e cinco codex.exe na lista de maiores).
+        let mut db = Db::em_memoria().unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO volumes (letra, tipo, filesystem, visto_em)
+                 VALUES ('C:', 'interno', 'NTFS', 0)",
+                [],
+            )
+            .unwrap();
+
+        let inserir = |caminho: &str, protegido: i32| {
+            db.conn
+                .execute(
+                    "INSERT INTO arquivos
+                        (volume_id, nome, caminho, tipo, tamanho, modificado_em, protegido)
+                     VALUES (1, 'x.bin', ?1, 'outro', 100, 0, ?2)",
+                    rusqlite::params![caminho, protegido],
+                )
+                .unwrap();
+        };
+
+        // Marcadas como livres, mas protegidas pelas regras atuais.
+        inserir(r"C:\pagefile.sys", 0);
+        let Some(perfil) = gl_platform::protected::pasta_do_usuario() else {
+            return; // sem perfil, só a regra da raiz vale — que já é o caso acima
+        };
+        let codex = perfil.join(r".vscode\extensions\x\codex.exe");
+        inserir(&codex.to_string_lossy(), 0);
+
+        // E uma que é da pessoa: precisa continuar livre.
+        let documento = perfil.join(r"Documentos\nota.pdf");
+        inserir(&documento.to_string_lossy(), 0);
+
+        assert!(db.regras_desatualizadas().unwrap(), "banco novo sem marca");
+
+        let mudancas = db.reclassificar_protecao().unwrap();
+        assert!(mudancas >= 2, "esperava corrigir pagefile e codex.exe, veio {mudancas}");
+
+        assert!(
+            !db.regras_desatualizadas().unwrap(),
+            "depois de reclassificar, as regras estão em dia"
+        );
+
+        // E a lista de maiores passa a mostrar só o que é da pessoa.
+        let lista = db.maiores(1, None, 0, 10, false).unwrap();
+        assert_eq!(lista.len(), 1);
+        assert!(lista[0].nome.ends_with(".pdf") || lista[0].nome == "x.bin");
+    }
+
+    #[test]
+    fn banco_vazio_nao_esta_desatualizado() {
+        let db = Db::em_memoria().unwrap();
+        assert!(!db.regras_desatualizadas().unwrap());
     }
 
     #[test]

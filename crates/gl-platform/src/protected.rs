@@ -76,6 +76,15 @@ const CACHE_DE_FERRAMENTA: &[&str] = &[
     ".bun",
     ".npm",
     ".cache",
+    // Repositório: os objetos não têm nome nem extensão útil, e o mesmo
+    // conteúdo aparece duas vezes (objeto + cópia de trabalho).
+    ".git",
+    // Instaladores deixados por instalador de driver na raiz de um disco.
+    // `C:\AMD\AMD-Software-Installer\...\ccc2_install.exe` (255 MB) apareceu
+    // na lista de maiores de quem testou.
+    "AMD",
+    "NVIDIA",
+    "Intel",
 ];
 
 /// Arquivos soltos na raiz de um disco que não são da pessoa.

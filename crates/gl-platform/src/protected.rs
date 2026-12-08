@@ -91,6 +91,16 @@ const CACHE_DE_FERRAMENTA: &[&str] = &[
     // que o nome — o que é assunto da Etapa 3.
     "node_modules",
     "__pycache__",
+    // Ferramentas de linha de comando instaladas pelo usuário. O instalador
+    // do Go cria `C:\Users\Ana\go\bin` e `go\pkg` — o `bin` tem executável
+    // (`packwiz.exe`, 19 MB). `.docker` guarda imagem e runtime (um
+    // `ggml-vulkan.dll` de 62 MB). `.gemini` guarda conversas do assistente.
+    "go",
+    ".docker",
+    ".gemini",
+    ".gradle",
+    ".android",
+    ".conda",
 ];
 
 
@@ -276,6 +286,31 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
         }
     }
 
+    // Perfil de **outra** conta do computador (`C:\Users\WsiAccount\…`).
+    //
+    // A regra por perfil só olha a pasta do usuário atual. Mas o disco tem
+    // outras contas — de serviço, de outra pessoa, de domínio — e o conteúdo
+    // delas não é do usuário que está usando o Guilume. Apareceu como um
+    // `WebCacheV01.dat` de 26 MB em `C:\Users\WsiAccount\AppData\…`.
+    //
+    // Apagar arquivo de outra conta pode quebrar o perfil de quem usa aquele
+    // computador, e o Guilume não tem como saber se aquela conta está em uso.
+    if let Some(dono) = perfil.or(dono_do_sistema.as_deref()) {
+        let dono = normalizar(dono);
+        if let Some(resto) = alvo.strip_prefix(r"c:\users\") {
+            let conta = resto.split('\\').next().unwrap_or("");
+            let dono_da_conta = dono
+                .strip_prefix(r"c:\users\")
+                .unwrap_or("")
+                .split('\\')
+                .next()
+                .unwrap_or("");
+            if !conta.is_empty() && !conta.eq_ignore_ascii_case(dono_da_conta) {
+                return Protecao::Perfil(format!("C:\\Users\\{conta}"));
+            }
+        }
+    }
+
     // O perfil também é usado para decidir `AppData` de um arquivo **fora** do
     // perfil informado. A primeira filtragem de `maiores` deixou passar quatro
     // cópias de `codex.exe` em `C:\Users\dre in\.vscode\extensions\...`: a
@@ -307,6 +342,22 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
                 .any(|f| f.eq_ignore_ascii_case(segmento))
             {
                 return Protecao::Perfil(segmento.to_string());
+            }
+        }
+
+        // Pastas de conta fora do perfil: `C:\Users\Public\…` é
+        // compartilhada entre contas e tem instalador de programa
+        // (`\Public\Documents\Edraw\edrawproject_full5372.exe`).
+        if alvo.starts_with(r"c:\users\public\") {
+            return Protecao::Perfil(r"C:\Users\Public".to_string());
+        }
+
+        // Arquivo de configuração de conta **na raiz do perfil**:
+        // `C:\Users\Ana\NTUSER.DAT` (20 MB) é o registro do usuário — o
+        // Windows mantém aberto e o Guilume não deve nem sugerir mexer.
+        if let Some(resto) = alvo.strip_prefix(&format!("{perfil}\\")) {
+            if !resto.contains('\\') && ARQUIVOS_DE_CONTA.contains(&resto) {
+                return Protecao::Perfil(perfil.clone());
             }
         }
         for nuvem in PASTAS_DE_NUVEM {
@@ -353,6 +404,52 @@ mod tests {
 
     fn perfil() -> PathBuf {
         PathBuf::from(r"C:\Users\Ana")
+    }
+
+    #[test]
+    fn outra_conta_do_computador_e_protegida() {
+        // `C:\Users\WsiAccount\AppData\...\WebCacheV01.dat` (26 MB) apareceu
+        // na lista de maiores: é conta de serviço, não do dono do disco.
+        let p = verificar(
+            Path::new(r"C:\Users\WsiAccount\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat"),
+            Some(&perfil()),
+        );
+        assert!(matches!(p, Protecao::Perfil(_)), "veio {p:?}");
+
+        // A conta do próprio usuário continua pelas regras dela.
+        let dono = verificar(
+            Path::new(r"C:\Users\Ana\Documentos\nota.pdf"),
+            Some(&perfil()),
+        );
+        assert!(dono.e_livre(), "veio {dono:?}");
+    }
+
+    #[test]
+    fn pasta_compartilhada_e_registro_do_usuario_ficam_de_fora() {
+        // `C:\Users\Public\Documents\Edraw\...exe` (23 MB) — pasta
+        // compartilhada entre contas, com instalador dentro.
+        let publico = verificar(
+            Path::new(r"C:\Users\Public\Documents\Edraw\edrawproject_full5372.exe"),
+            Some(&perfil()),
+        );
+        assert!(!publico.e_livre(), "veio {publico:?}");
+
+        // `C:\Users\Ana\NTUSER.DAT` (20 MB) — registro do usuário.
+        let registro = verificar(Path::new(r"C:\Users\Ana\NTUSER.DAT"), Some(&perfil()));
+        assert!(!registro.e_livre(), "veio {registro:?}");
+    }
+
+    #[test]
+    fn ferramentas_instaladas_pelo_usuario_ficam_de_fora() {
+        let perfil = perfil();
+        for caminho in [
+            r"C:\Users\Ana\go\bin\packwiz.exe",
+            r"C:\Users\Ana\.docker\bin\inference\ggml-vulkan.dll",
+            r"C:\Users\Ana\.gemini\antigravity-ide\conversations\x.pb",
+        ] {
+            let p = verificar(Path::new(caminho), Some(&perfil));
+            assert!(!p.e_livre(), "{caminho} deveria ficar fora da lista");
+        }
     }
 
     #[test]
@@ -489,3 +586,16 @@ mod tests {
         assert!(matches!(p, Protecao::Sistema(_)));
     }
 }
+
+/// Arquivos de configuração na raiz do perfil do usuário.
+///
+/// São o registro do Windows e os arquivos que o mantém: ficam abertos durante
+/// a sessão, e o Windows não deixa apagar. `NTUSER.DAT` (20 MB) apareceu na
+/// lista de maiores de quem testou.
+const ARQUIVOS_DE_CONTA: &[&str] = &[
+    "ntuser.dat",
+    "ntuser.dat.log1",
+    "ntuser.dat.log2",
+    "ntuser.ini",
+    "ntuser.pol",
+];

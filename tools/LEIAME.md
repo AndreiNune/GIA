@@ -6,6 +6,14 @@ completo de ida e volta.
 
 ## `verificar.py`
 
+Precisa de duas bibliotecas (uma vez só):
+
+```powershell
+python -m pip install tree_sitter tree_sitter_rust
+```
+
+Depois:
+
 ```powershell
 python3 tools/verificar.py
 ```
@@ -20,6 +28,13 @@ Checa, com árvore sintática (`tree_sitter_rust`):
 
 Sai com código 1 quando encontra problema, o que permite usar em `&&` antes de
 um commit.
+
+### Por que precisa de `tree_sitter` e não de expressão regular
+
+Tentei a versão "sem dependência" e ela deu **65 falsos positivos**: atributos
+(`#[derive(...)]`, `#[cfg(...)]`) parecem chamadas de função, e campos de macro
+também. Uma ferramenta que grita 65 vezes por nada deixa de ser usada — e aí não
+protege ninguém. A árvore sintática de verdade custa duas bibliotecas e acerta.
 
 ### O que ele **não** cobre
 

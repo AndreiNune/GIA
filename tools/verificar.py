@@ -20,8 +20,24 @@ import glob
 import re
 import sys
 
-import tree_sitter_rust
-from tree_sitter import Language, Parser
+# A checagem precisa da arvore sintatica do Rust. Sem ela, o script para e diz
+# o que instalar — em vez de tentar "adivinhar" com expressao regular, que foi
+# o que produziu 65 falsos positivos quando tentei.
+try:
+    import tree_sitter_rust
+    from tree_sitter import Language, Parser
+except ImportError:
+    print(
+        "Falta a biblioteca que le Rust:\n"
+        "\n"
+        "    python -m pip install tree_sitter tree_sitter_rust\n"
+        "\n"
+        "Sem ela este script nao roda. As checagens usam a arvore sintatica de\n"
+        "verdade: tentar fazer o mesmo com expressao regular gera dezenas de\n"
+        "falsos positivos (atributos como #[derive(...)] e #[cfg(...)] parecem\n"
+        "chamadas de funcao).\n"
+    )
+    sys.exit(2)
 
 PARSER = Parser(Language(tree_sitter_rust.language()))
 

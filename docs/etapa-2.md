@@ -942,3 +942,72 @@ Todas as rodadas de erro deste projeto caíram numa de duas formas:
 documentação como mecanismo, texto que eu achava ter escrito) ou **verificação
 que eu não tinha**. A resposta certa não é ter mais cuidado — é terceirizar a
 verificação para algo que roda sozinho.
+
+## 19. Décima sétima rodada: quase tudo certo
+
+```
+$ maiores C: 20
+  (40239 arquivo(s) reclassificados com as regras atuais)
+
+   1.  737,3 MB  Apresentação Cloud.mp4
+   2.    674 MB  OneDrive_1_10-03-2026.zip
+   ...
+   6.   79,7 MB  Demonstração (1).mp4     C:\Users\drein\Downloads
+```
+
+**A lista agora é toda do usuário.** Saíram `C:\AMD` (1,9 GB de instalador de
+driver), `C:\$AV_AVG`, `.vs`, os dois `node_modules` de 110 MB, `.rustup`,
+`.gradle`, `.expo` e `.git`. O `40.239 reclassificados` é o número de linhas
+cuja classificação mudou com as regras novas.
+
+Sobraram **quatro** caminhos, e três têm a mesma causa:
+
+| Caminho | Regra que faltava |
+| --- | --- |
+| `C:\Users\WsiAccount\AppData\…\WebCacheV01.dat` (26 MB) | **conta de outra pessoa** |
+| `C:\Users\Public\Documents\Edraw\…exe` (23 MB) | pasta **compartilhada** |
+| `C:\Users\dre in\NTUSER.DAT` (20 MB) | arquivo de **conta** na raiz do perfil |
+| `…\go\bin\packwiz.exe`, `.docker\…`, `.gemini\…` | ferramenta que faltava na lista |
+
+### A regra estrutural
+
+As três primeiras não são nomes que faltavam: são **geometrias** que faltavam.
+A proteção por perfil só olhava `C:\Users\dre in`. Tudo em `C:\Users\` que
+**não** é desse perfil — `Public`, `WsiAccount`, `Default` — ficava livre.
+
+Isso importa mais do que parece: apagar arquivo de outra conta pode quebrar o
+perfil de quem usa aquele computador, e o Guilume não tem como saber se aquela
+conta está em uso. Agora qualquer conta que não seja a do dono é protegida.
+
+### O verificador: 65 falsos positivos e uma lição
+
+O `tools/verificar.py` que enviei dependia de `tree_sitter`, que não existe no
+computador do usuário. Corrigir pareceu fácil: reescrever com expressão regular
+e biblioteca padrão.
+
+Deu **65 falsos positivos** numa passada:
+
+```
+chama `derive` mas nada no arquivo declara
+chama `cfg` mas nada no arquivo declara
+chama `forbid` mas nada no arquivo declara
+```
+
+Atributos (`#[derive(...)]`, `#[cfg(...)]`) se parecem com chamada de função;
+campos de macro também; nomes compostos confundem o balanceamento.
+
+Uma ferramenta que grita 65 vezes por nada **deixa de ser usada** — e aí não
+protege ninguém. Escolhi a biblioteca de verdade (duas linhas de `pip install`,
+uma vez) e o script agora **para com mensagem clara** quando ela falta, em vez
+de tentar adivinhar.
+
+### O mesmo bug, duas vezes na mesma sessão
+
+Ao inserir os testes novos, a âncora não casou e o texto **desapareceu em
+silêncio** — exatamente o que tinha acontecido com `nome_explica`. O
+`grep` mostrou zero ocorrências.
+
+Da segunda vez usei `assert ancora in texto` antes de substituir. Um `assert`
+em Python é o equivalente ao que devia ter feito desde o início: **verificar que
+a âncora existe** em vez de confiar que sim. A diferença entre os dois casos não
+foi cuidado, foi uma linha de código.

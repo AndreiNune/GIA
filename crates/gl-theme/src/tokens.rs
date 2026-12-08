@@ -184,7 +184,7 @@ impl Tokens {
 
     /// Contorno padrão de um card.
     pub fn card_stroke(&self) -> egui::Stroke {
-        egui::Stroke::new(1.0, self.border)
+        egui::Stroke::new(1.0_f32, self.border)
     }
 
     /// Anel de foco (mesma espessura nas duas versões).

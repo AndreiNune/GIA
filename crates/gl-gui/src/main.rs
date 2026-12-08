@@ -81,7 +81,7 @@ impl GuilumeApp {
         child.painter().circle_stroke(
             mark_rect.center(),
             11.0,
-            egui::Stroke::new(2.0, t.on_primary),
+            egui::Stroke::new(2.0_f32, t.on_primary),
         );
         child
             .painter()
@@ -231,9 +231,9 @@ impl GuilumeApp {
         let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
         egui::Frame::none()
             .fill(t.surface_2)
-            .stroke(egui::Stroke::new(1.0, t.border))
+            .stroke(egui::Stroke::new(1.0_f32, t.border))
             .rounding(egui::Rounding::same(10.0))
-            .inner_margin(egui::Margin::same(10))
+            .inner_margin(egui::Margin::same(10.0))
             .show(&mut f, |ui| {
                 ui.label(
                     egui::RichText::new("C: · SSD NVMe")
@@ -268,12 +268,12 @@ impl GuilumeApp {
         ui.painter().hline(
             topbar.x_range(),
             topbar.bottom(),
-            egui::Stroke::new(1.0, t.border),
+            egui::Stroke::new(1.0_f32, t.border),
         );
         ui.painter().hline(
             status.x_range(),
             status.top(),
-            egui::Stroke::new(1.0, t.border),
+            egui::Stroke::new(1.0_f32, t.border),
         );
 
         // ---------------------------------------------------------- topbar

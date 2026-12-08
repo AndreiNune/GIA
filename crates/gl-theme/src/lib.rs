@@ -164,45 +164,45 @@ impl Theme {
         visuals.extreme_bg_color = t.surface_2;
         visuals.faint_bg_color = t.surface_3;
         visuals.code_bg_color = t.surface_3;
-        visuals.window_stroke = Stroke::new(1.0, t.border);
-        visuals.window_rounding = Rounding::same(14);
-        visuals.menu_rounding = Rounding::same(8);
+        visuals.window_stroke = Stroke::new(1.0_f32, t.border);
+        visuals.window_rounding = Rounding::same(14.0);
+        visuals.menu_rounding = Rounding::same(8.0);
 
         // --- widgets ---------------------------------------------------------
         let w = &mut visuals.widgets;
 
         w.noninteractive.bg_fill = t.surface;
         w.noninteractive.weak_bg_fill = t.surface_2;
-        w.noninteractive.bg_stroke = Stroke::new(1.0, t.divider);
-        w.noninteractive.fg_stroke = Stroke::new(1.0, t.text_muted);
-        w.noninteractive.rounding = Rounding::same(8);
+        w.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.divider);
+        w.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.text_muted);
+        w.noninteractive.rounding = Rounding::same(8.0);
 
         w.inactive.bg_fill = t.surface;
         w.inactive.weak_bg_fill = t.surface_2;
-        w.inactive.bg_stroke = Stroke::new(1.0, t.border_strong);
-        w.inactive.fg_stroke = Stroke::new(1.0, t.text_soft);
-        w.inactive.rounding = Rounding::same(7);
+        w.inactive.bg_stroke = Stroke::new(1.0_f32, t.border_strong);
+        w.inactive.fg_stroke = Stroke::new(1.0_f32, t.text_soft);
+        w.inactive.rounding = Rounding::same(7.0);
 
         w.hovered.bg_fill = t.hover_bg;
         w.hovered.weak_bg_fill = t.hover_bg;
-        w.hovered.bg_stroke = Stroke::new(1.0, t.text_faint);
-        w.hovered.fg_stroke = Stroke::new(1.0, t.text);
-        w.hovered.rounding = Rounding::same(7);
+        w.hovered.bg_stroke = Stroke::new(1.0_f32, t.text_faint);
+        w.hovered.fg_stroke = Stroke::new(1.0_f32, t.text);
+        w.hovered.rounding = Rounding::same(7.0);
 
         w.active.bg_fill = t.active_bg;
         w.active.weak_bg_fill = t.active_bg;
-        w.active.bg_stroke = Stroke::new(1.0, t.primary);
-        w.active.fg_stroke = Stroke::new(1.0, t.text);
-        w.active.rounding = Rounding::same(7);
+        w.active.bg_stroke = Stroke::new(1.0_f32, t.primary);
+        w.active.fg_stroke = Stroke::new(1.0_f32, t.text);
+        w.active.rounding = Rounding::same(7.0);
 
         w.open.bg_fill = t.select_bg;
         w.open.weak_bg_fill = t.select_bg;
-        w.open.bg_stroke = Stroke::new(1.0, t.primary_border);
-        w.open.fg_stroke = Stroke::new(1.0, t.text);
+        w.open.bg_stroke = Stroke::new(1.0_f32, t.primary_border);
+        w.open.fg_stroke = Stroke::new(1.0_f32, t.text);
 
         // --- seleção e links -------------------------------------------------
         visuals.selection.bg_fill = t.select_bg;
-        visuals.selection.stroke = Stroke::new(1.0, t.text);
+        visuals.selection.stroke = Stroke::new(1.0_f32, t.text);
         visuals.hyperlink_color = t.primary;
         visuals.warn_fg_color = t.warn;
         visuals.error_fg_color = t.danger;

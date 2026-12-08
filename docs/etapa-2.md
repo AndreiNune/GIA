@@ -136,3 +136,15 @@ exatamente o que só ele podia apontar:
 
 O padrão do `E0597` foi corrigido em **todos** os lugares, não só nos que o
 compilador mostrou: `assuntos.rs`, `volumes.rs` e `arquivos.rs`.
+
+### Segunda rodada: `gl-theme` e a API do `egui 0.30`
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `E0063` — faltam `ok_soft`, `warn_soft`, `danger_soft` | `tokens_from_accent` foi escrito antes de os três campos existirem no `Tokens` | derivados por HSL, como os demais (fundo tonal de cada estado) |
+| `E0308` × 13 — `Rounding::same(14)` | no `egui 0.30` `Rounding::same` e `Margin::same/symmetric` recebem **`f32`**, não `u8`/inteiro | literais em `f32` em todos os pontos, inclusive os que o compilador ainda não tinha mostrado (`gl-gui`) |
+| aviso `float_literal_f32_fallback` × 5 | `Stroke::new(1.0, …)` deixa o `1.0` cair como `f64` e depois converte | `1.0_f32` explícito (o padrão vai virar erro em versão futura do Rust) |
+
+Lição registrada: quando a API muda de inteiro para `f32`, o erro aparece só no
+primeiro arquivo da fila. Por isso a varredura foi feita no crate inteiro —
+`gl-theme`, `gl-gui` e os tokens — antes de mandar compilar de novo.

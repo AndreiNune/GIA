@@ -17,9 +17,9 @@ pub fn trust_pill(ui: &mut Ui, theme: &Theme, trust: Trust) -> Response {
     let (bg, fg) = trust.colors(t);
     Frame::none()
         .fill(bg)
-        .stroke(Stroke::new(1.0, fg.gamma_multiply(0.35)))
+        .stroke(Stroke::new(1.0_f32, fg.gamma_multiply(0.35)))
         .rounding(Rounding::same(999.0))
-        .inner_margin(Margin::symmetric(9, 3))
+        .inner_margin(Margin::symmetric(9.0, 3.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("●").size(metrics::FS_XS).color(fg));
@@ -96,7 +96,7 @@ pub fn badge(ui: &mut Ui, theme: &Theme, text: &str, fg: Color32, bg: Color32) -
     let t = theme.tokens();
     Frame::none()
         .fill(bg)
-        .stroke(Stroke::new(1.0, t.border))
+        .stroke(Stroke::new(1.0_f32, t.border))
         .rounding(Rounding::same(999.0))
         .inner_margin(Margin::symmetric(8.0, 2.0))
         .show(ui, |ui| {
@@ -139,9 +139,9 @@ pub fn alert(ui: &mut Ui, theme: &Theme, tone: Tone, title: &str, body: &str) {
     };
     Frame::none()
         .fill(bg)
-        .stroke(Stroke::new(1.0, fg.gamma_multiply(0.35)))
+        .stroke(Stroke::new(1.0_f32, fg.gamma_multiply(0.35)))
         .rounding(Rounding::same(metrics::R_MD))
-        .inner_margin(Margin::same(14))
+        .inner_margin(Margin::same(14.0))
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new(title).strong().color(t.text));
@@ -163,10 +163,10 @@ pub fn card<R>(
         .fill(t.surface)
         .stroke(t.card_stroke())
         .rounding(t.radius(RadiusRole::Card))
-        .inner_margin(Margin::same(0))
+        .inner_margin(Margin::same(0.0))
         .show(ui, |ui| {
             Frame::none()
-                .inner_margin(Margin::symmetric(16, 10))
+                .inner_margin(Margin::symmetric(16.0, 10.0))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(title).strong().size(metrics::FS_SM).color(t.text));
@@ -176,12 +176,12 @@ pub fn card<R>(
                     });
                 });
             Frame::none()
-                .inner_margin(Margin::symmetric(16, 0))
+                .inner_margin(Margin::symmetric(16.0, 0.0))
                 .show(ui, |ui| {
                     ui.separator();
                 });
             Frame::none()
-                .inner_margin(Margin::same(14))
+                .inner_margin(Margin::same(14.0))
                 .show(ui, body)
                 .inner
         })
@@ -210,9 +210,9 @@ pub fn shell_columns(ui: &mut Ui, theme: &Theme) -> (egui::Rect, egui::Rect, egu
         .rect_filled(sidebar, Rounding::ZERO, t.surface);
     ui.painter().rect_filled(main, Rounding::ZERO, t.bg);
     ui.painter()
-        .vline(rail.max.x, rail.y_range(), Stroke::new(1.0, t.border));
+        .vline(rail.max.x, rail.y_range(), Stroke::new(1.0_f32, t.border));
     ui.painter()
-        .vline(sidebar.max.x, sidebar.y_range(), Stroke::new(1.0, t.border));
+        .vline(sidebar.max.x, sidebar.y_range(), Stroke::new(1.0_f32, t.border));
 
     (rail, sidebar, main)
 }

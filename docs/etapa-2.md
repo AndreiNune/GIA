@@ -712,3 +712,110 @@ Com as regras novas, sobravam ainda dois intrusos na lista de quem testou:
 
 Ambos entraram em `CACHE_DE_FERRAMENTA`. É o mesmo padrão de sempre: a regra
 cobre a forma comum e a execução real revela a exceção.
+
+## 16. Décima quarta rodada: números reais, e o que eles provam
+
+```
+$ diagnosticar
+  Versão 2 · 125,3 MB              (era 136,4 — compactou 5,5 MB)
+  Inventário 315.648 arquivos · Média 397 bytes
+  Índice 258.236 arquivos reclassificados
+
+$ maiores C: 20
+   1. 737,3 MB  Apresentação Cloud.mp4
+   ...
+   5. 255,3 MB  ccc2_install.exe  C:\AMD\...
+  12. 101,9 MB  ....dat            C:\$AV_AVG\$VAULT
+  15.  89,1 MB  MAIN.ipch          \source\repos\Teste\.vs\...
+```
+
+**O `pagefile.sys` e os cinco `codex.exe` sumiram.** Sobraram três intrusos —
+e cada um revela uma falha diferente:
+
+| Intruso | Por que escapou |
+| --- | --- |
+| `C:\AMD\...\ccc2_install.exe` | a lista de cache só vale **dentro do perfil**; `C:\AMD` está na raiz |
+| `C:\$AV_AVG\$VAULT\*.dat` | nome de programa que eu não previ (cofre do antivírus) |
+| `\Teste\.vs\...\MAIN.ipch` | `.vs` não estava na lista |
+
+### A correção certa para a raiz do disco
+
+Listar nomes de programa (`AMD`, `$AV_AVG`, …) nunca acaba. A forma é que
+identifica: **pasta na raiz do disco começando com `$`** é convenção do Windows
+para pasta oculta de programa (`$Recycle.Bin`, `$WinREAgent`, `$AV_*`). Isso
+cobre o antivírus sem citá-lo.
+
+### O erro de raiz conceitual
+
+Reparei que estava usando a **mesma** `Protecao` para duas perguntas
+diferentes:
+
+| Pergunta | Exemplo |
+| --- | --- |
+| "posso apagar/mover daqui?" | `AppData`, `.ssh` |
+| "isso é arquivo da pessoa?" | `pagefile.sys`, `.git`, `node_modules` |
+
+São coisas distintas. Uma cópia em `Documentos` é da pessoa; apagar um `.git`
+não quebra nada **e** não é arquivo dela. Por isso o nome passou a ser o que
+descreve o uso real: **pasta onde o Guilume não mexe**, e o efeito prático fica
+o mesmo (sai da lista de maiores).
+
+### A busca por segmento, e o que ela quase quebrou
+
+As pastas de ferramenta aparecem **no meio** do caminho:
+
+```
+C:\Users\dre in\Documents\Codex\...\hotel-project\front\node_modules\@next\...
+```
+
+Antes eu testava só `perfil\.vscode`. Não alcançava nada disso. Agora a busca é
+por **segmento** do caminho (`node_modules`, `.vs`, `.git` em qualquer nível).
+
+O risco disso é esconder arquivo real por causa de um nome comum. Por isso
+`target` **ficou de fora**: é nome de pasta de trabalho legítimo também, e
+esconder o arquivo de alguém é pior do que mostrar o cache de build. `target`
+precisa de sinal melhor que o nome — assunto da Etapa 3.
+
+Verificado contra os caminhos reais: `node_modules` e `.vs` ficam de fora, e
+`Meu Drive\Roteiroos\Cloud\Apresentação Cloud.mp4` (737 MB) continua livre, como
+deve.
+
+### Pastas aninhadas: o defeito que só aparece na tela
+
+```
+3. 1,2 GB  Warface
+4. 1,2 GB  Warface\modelscache
+```
+
+Duas linhas para o mesmo conteúdo. Não é erro de conta — `modelscache` tem
+2.124 dos 2.134 arquivos. Mas numa **lista solta** isso lê como se fossem 2,4 GB.
+
+A solução não é esconder a filha (ela é a informação útil): é mostrar a
+hierarquia, com o tamanho da pasta inteira e quanto dela está no maior filho:
+
+```
+   3.     1,3 GB  Warface
+          C:\Users\dre in\Saved Games\My Games\Warface · 2.134 arquivo(s)
+          → 99% disso está em modelscache
+```
+
+### Uma simulação minha que estava errada
+
+Simulei a árvore com os números **do output** e ela deu 2,6 GB para o `Warface`
+— o dobro. O código estava certo; eu usei valores que **já eram somas** como se
+fossem valores diretos, e somei duas vezes. Refiz com valores diretos e a
+soma fecha exatamente (`Σ diretos == Σ raízes`).
+
+Registro porque é o erro espelho dos testes anteriores: antes eu supunha o
+comportamento do código; aqui supus o significado do dado.
+
+### `missing_docs`: 258.236 reclassificados
+
+O aviso do compilador (`missing_docs` em `reclassificar_protecao`) era sintoma
+de doc órfão: o comentário de um método ficou grudado no outro quando inseri o
+atalho. Dois métodos estavam documentados com o texto de um só.
+
+Sobre o número: 258.236 de 315.648 (81,8%) é plausível para um disco cheio de
+`node_modules`, `AppData` e `Windows` — e é o que explica a média cair de 432
+para 397 bytes por arquivo (os protegidos incluem os minúsculos do
+`node_modules`). O que importa não é o total: é que eles **saíram** da lista.

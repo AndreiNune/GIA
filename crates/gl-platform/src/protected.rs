@@ -79,13 +79,21 @@ const CACHE_DE_FERRAMENTA: &[&str] = &[
     // Repositório: os objetos não têm nome nem extensão útil, e o mesmo
     // conteúdo aparece duas vezes (objeto + cópia de trabalho).
     ".git",
-    // Instaladores deixados por instalador de driver na raiz de um disco.
-    // `C:\AMD\AMD-Software-Installer\...\ccc2_install.exe` (255 MB) apareceu
-    // na lista de maiores de quem testou.
-    "AMD",
-    "NVIDIA",
-    "Intel",
+    // Visual Studio: `C:\Users\dre in\source\repos\Teste\.vs\Teste\ipch\…`
+    // apareceu com um `MAIN.ipch` de 89 MB. É cache de indexação, refeito
+    // sozinho quando o programa abre.
+    ".vs",
+    ".idea",
+    ".venv",
+    // `node_modules` e `__pycache__` são inequívocos. `target` **não** entra:
+    // é nome comum demais ("target" pode ser uma pasta de trabalho da pessoa),
+    // e errar aqui esconde arquivo real. Fica de fora até haver sinal melhor
+    // que o nome — o que é assunto da Etapa 3.
+    "node_modules",
+    "__pycache__",
 ];
+
+
 
 /// Arquivos soltos na raiz de um disco que não são da pessoa.
 ///
@@ -105,6 +113,28 @@ const ARQUIVOS_DE_SISTEMA: &[&str] = &[
     "swapfile.sys",
     "dumpstack.log.tmp",
     "dumpstack.log",
+];
+
+/// Pastas na raiz do disco mantidas por programas, não pela pessoa.
+///
+/// ## Por que esta lista existe
+///
+/// `C:\$AV_AVG\$VAULT\…` apareceu na lista de maiores de quem testou com dois
+/// arquivos `.dat` de 100 MB: é o cofre do antivírus. Não dá para prever o nome
+/// de todo programa, mas dá para reconhecer a **forma**: pasta na raiz do disco
+/// começando com `$`, que é a convenção do Windows para pasta oculta de
+/// programa (`$Recycle.Bin`, `$WinREAgent`, `$AV_*`).
+///
+/// Não é regra de segurança (o antivírus cuida disso): é a diferença entre "o
+/// que ocupa o seu disco" e "o que ocupa o disco".
+const PASTAS_NA_RAIZ_DO_PROGRAMA: &[&str] = &[
+    "System Volume Information",
+    "Recovery",
+    "Config.Msi",
+    "MSOCache",
+    "Intel",
+    "NVIDIA",
+    "AMD",
 ];
 
 /// Pastas de sincronização — protegidas salvo pedido explícito.
@@ -168,6 +198,19 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
         }
     }
 
+    // Pasta mantida por programa na raiz do disco: `C:\AMD\…`,
+    // `C:\$AV_AVG\…`, `C:\Config.Msi\…`.
+    if alvo.matches('\\').count() >= 1 {
+        let raiz = alvo.split('\\').nth(1).unwrap_or("");
+        let de_programa = raiz.starts_with('$')
+            || PASTAS_NA_RAIZ_DO_PROGRAMA
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(raiz));
+        if de_programa && !raiz.is_empty() {
+            return Protecao::Sistema(raiz.to_string());
+        }
+    }
+
     // Arquivo de sistema na raiz do disco: `C:\pagefile.sys`.
     //
     // A conta dos separadores é o que limita a regra à raiz: `C:\pagefile.sys`
@@ -199,10 +242,20 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
                 return Protecao::Perfil(pasta);
             }
         }
-        for ferramenta in CACHE_DE_FERRAMENTA {
-            let pasta = format!("{perfil}\\{ferramenta}");
-            if dentro_de(&alvo, &pasta) {
-                return Protecao::Perfil(pasta);
+        // Pastas de ferramenta podem aparecer em qualquer nível — não só
+        // direto no perfil:
+        //   C:\Users\Ana\.cargo\…
+        //   C:\Users\Ana\Documents\projeto\front\node_modules\…
+        //   C:\Users\Ana\source\repos\Teste\.vs\…
+        // Por isso a busca é por segmento do caminho, e não por prefixo de uma
+        // pasta fixa. A comparação é sem ligar para maiúsculas, porque o
+        // Windows também não liga.
+        for segmento in alvo.split('\\') {
+            if CACHE_DE_FERRAMENTA
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(segmento))
+            {
+                return Protecao::Perfil(segmento.to_string());
             }
         }
         for nuvem in PASTAS_DE_NUVEM {

@@ -355,6 +355,28 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
 
     let somas = soma_da_arvore(&arvore);
 
+    // Mostrar as 15 maiores pastas como lista solta esconde a estrutura: numa
+    // árvore, `Warface` (1,2 GB) e `Warface\modelscache` (1,2 GB) são a mesma
+    // coisa duas vezes, porque quase todo o conteúdo está em `modelscache`.
+    //
+    // A solução não é suprimir a filha: é mostrar a **hierarquia**, com o
+    // tamanho da pasta inteira e quanto dela está no maior filho. Aí a leitura
+    // é "isso aqui ocupa 1,2 GB, e quase tudo está ali dentro".
+    let mut filhos_por_pai: std::collections::HashMap<String, Vec<(String, u64)>> =
+        std::collections::HashMap::new();
+    for pasta in &arvore {
+        if let Some(pai) = pasta_acima(&pasta.caminho) {
+            let total = somas
+                .get(&pasta.caminho)
+                .map(|v| v.0)
+                .unwrap_or(pasta.bytes);
+            filhos_por_pai
+                .entry(pai)
+                .or_default()
+                .push((pasta.caminho.clone(), total));
+        }
+    }
+
     let mut lista: Vec<(String, u64, i64)> = arvore
         .iter()
         .map(|p| {
@@ -371,13 +393,45 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
 
     println!("Pastas que mais ocupam espaço em {letra}\n");
     for (i, (caminho, bytes, arquivos)) in lista.iter().enumerate() {
-        println!("  {:>2}. {:>9}  {}", i + 1, format_size(*bytes), caminho);
-        println!("      {arquivos} arquivo(s), contando as subpastas");
+        let profundidade = caminho.matches('\\').count().saturating_sub(1);
+        println!(
+            "  {:>2}. {:>9}  {}{}",
+            i + 1,
+            format_size(*bytes),
+            "  ".repeat(profundidade.min(6)),
+            nome_da_pasta(caminho)
+        );
+        println!(
+            "      {}{} arquivo(s)",
+            caminho,
+            if *arquivos > 0 {
+                format!(" · {}", milhar(*arquivos as u64))
+            } else {
+                String::new()
+            }
+        );
+
+        // Onde está o peso dentro dela: o maior filho, quando representa a
+        // maior parte do total.
+        if let Some(filhos) = filhos_por_pai.get(caminho) {
+            if let Some((maior, tamanho)) = filhos.iter().max_by_key(|(_, t)| *t) {
+                if *bytes > 0 && *tamanho * 2 >= *bytes {
+                    println!(
+                        "      → {:.0}% disso está em {}",
+                        *tamanho as f64 * 100.0 / *bytes as f64,
+                        nome_da_pasta(maior)
+                    );
+                }
+            }
+        }
+        println!();
     }
-    println!(
-        "\n  (\"direto\" é só o que está na pasta; aqui as subpastas entram na conta)"
-    );
     Ok(())
+}
+
+/// `C:\Users\Ana\Videos` → `Videos`.
+fn nome_da_pasta(caminho: &str) -> &str {
+    caminho.rsplit('\\').next().unwrap_or(caminho)
 }
 
 /// Soma a árvore: cada pasta recebe os bytes e a contagem dela **mais** os das

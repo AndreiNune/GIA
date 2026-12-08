@@ -120,20 +120,15 @@ impl Db {
         Ok(migracoes::regras_marcadas(&self.conn)? != migracoes::REGRAS_DE_PROTECAO)
     }
 
-    /// Regrava a classificação de proteção de todos os arquivos guardados.
-    ///
-    /// Chamado **durante a leitura do disco**, quando o índice já vai ser
-    /// reescrito de qualquer forma: aí a varredura é de graça. Não chamar em
-    /// consulta nem em abertura do programa.
-    ///
-    /// Devolve quantos arquivos mudaram de situação (para o resumo da leitura).
-    /// Reclassifica só se as regras mudaram desde a última vez.
+    /// Reclassifica a proteção **só se** as regras mudaram desde a última vez.
     ///
     /// É o atalho que as consultas usam: de graça quando está em dia (uma
-    /// leitura de `PRAGMA user_version`), e corrige o índice quando não está.
-    /// Sem isto, quem leu o disco com uma versão anterior ficaria com a lista
-    /// de maiores errada até reler o disco inteiro — 87 segundos para corrigir
-    /// uma coluna.
+    /// leitura de `PRAGMA user_version`) e corretivo quando não está. Sem isto,
+    /// quem leu o disco com uma versão anterior ficaria com a lista de maiores
+    /// errada até reler o disco inteiro — 87 segundos para corrigir uma coluna.
+    ///
+    /// Devolve quantos arquivos tinham classificação velha (`0` quando estava
+    /// tudo em dia).
     pub fn atualizar_protecao_se_preciso(&self) -> Result<u64> {
         if !self.regras_desatualizadas()? {
             return Ok(0);
@@ -141,6 +136,13 @@ impl Db {
         self.reclassificar_protecao()
     }
 
+    /// Regrava a classificação de proteção de todos os arquivos guardados.
+    ///
+    /// Chamado durante a leitura do disco (quando o índice já vai ser reescrito)
+    /// e pelo atalho acima. **Não** chamar em consulta comum: percorre todos os
+    /// arquivos do banco.
+    ///
+    /// Devolve quantos arquivos mudaram de situação.
     pub fn reclassificar_protecao(&self) -> Result<u64> {
         let mut stmt = self
             .conn

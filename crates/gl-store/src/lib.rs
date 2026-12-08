@@ -117,7 +117,16 @@ impl Db {
     /// Roda dentro de uma transação própria porque `VACUUM` não pode estar em
     /// outra. O WAL é desligado antes e religado depois — `VACUUM` em modo WAL
     /// falha em algumas versões do SQLite.
-    pub fn compactar(&mut self) -> Result<u64> {
+    ///
+    /// ## Por que `&self` e não `&mut self`
+    ///
+    /// `VACUUM` é escrita, então parecia natural pedir `&mut self` — e isso
+    /// obrigava quem abre o banco só para diagnosticar a escrever `let mut db`,
+    /// o que já causou erro de compilação duas vezes. O `rusqlite` usa
+    /// mutabilidade interior (`execute_batch` e `pragma_update` recebem
+    /// `&self`), então a exigência era minha, não da biblioteca. Com `&self`,
+    /// a chamada funciona em qualquer lugar e a pegadinha deixa de existir.
+    pub fn compactar(&self) -> Result<u64> {
         // Páginas livres no arquivo × tamanho da página = o que o `VACUUM` vai
         // devolver. É a conta certa em modo WAL, onde o arquivo pode estar com
         // tamanho diferente do `page_count`.

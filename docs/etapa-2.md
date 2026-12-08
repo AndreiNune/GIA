@@ -489,3 +489,44 @@ o `codex.exe` aparecia nos maiores porque a gravação chama
 não. Agora `verificar` usa o perfil do próprio sistema quando não recebe
 nenhum — com teste que se apoia em `USERPROFILE` e sai limpo quando não há
 perfil definido.
+
+## 12. Décimo relatório: um erro, e a correção certa não era `mut`
+
+```
+error[E0596]: cannot borrow `db` as mutable, as it is not declared as mutable
+   --> crates\gl-cli\src\main.rs:161:30
+161 |   let compactado = db.compactar()?;
+```
+
+A correção óbvia seria `let mut db` na linha 141. Mas a pergunta certa é:
+**por que comprimir o banco exige mutabilidade?**
+
+`VACUUM` reescreve o arquivo — é escrita, então `&mut self` parecia natural. Só
+que o `rusqlite` usa **mutabilidade interior**: `execute_batch` e
+`pragma_update` recebem `&self`, e é por dentro que a conexão se vira. A
+exigência de `&mut self` era **minha**, não da biblioteca.
+
+Então a correção foi trocar a assinatura para `&self`, não espalhar `mut` pelo
+código de quem só quer diagnosticar. O sintoma (falta `mut`) apontava para uma
+decisão de API ruim; consertar o sintoma teria deixado a armadilha no lugar.
+
+Este erro apareceu **três vezes** no projeto (duas em teste, uma na CLI), sempre
+no mesmo formato. Por isso, antes de enviar, rodei três verificações
+automáticas em todos os `.rs`:
+
+| Verificação | Resultado |
+| --- | --- |
+| método `&mut self` chamado em receptor não mutável | nenhum |
+| `&mut var` onde `var` não é `mut` | nenhum |
+| atribuição a variável declarada sem `mut` | nenhum |
+
+A lista de métodos `&mut self` é extraída do próprio código (`gl-store`), não
+escrita à mão — se alguém acrescentar um método de escrita amanhã, a checagem
+pega sem manutenção.
+
+### Também conferido nesta rodada
+
+`execute_batch("VACUUM")` em modo WAL: verificado em SQLite de verdade que
+trocar para `DELETE`, rodar o `VACUUM` e voltar para `WAL` funciona, e que o
+`freelist_count` volta a zero. É o ponto mais frágil da compactação — depende
+de comportamento do SQLite, não de código meu.

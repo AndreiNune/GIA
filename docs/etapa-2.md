@@ -263,3 +263,36 @@ mudar de ordem entre duas execuções.
 
 Nota para a Etapa 3: essa consulta ainda varre os arquivos do disco. O certo é
 acumular em `pastas.tamanho` durante a leitura — aí a lista sai pronta.
+
+### Oitava rodada: uma expectativa minha errada (e uma melhoria que veio junto)
+
+A falha foi `normalizar_tira_acento_separador_e_caixa`:
+
+```
+left:  "orcamento 2026 pdf"
+right: "orcamento 2026.pdf"
+```
+
+O **teste** estava errado, não o código. O ponto vira espaço de propósito — é
+exatamente isso que faz `"orcamento 2026"` encontrar `Orçamento-2026.pdf`. Se
+o ponto fosse preservado, a busca com espaço não acharia nada.
+
+Ao corrigir a expectativa, achei um caso que ainda não funcionava:
+`"relatorio v2"` **não** encontrava `relatorio_final-v2.txt`, porque as palavras
+precisavam aparecer na sequência exata. Uma pessoa que digita duas palavras
+espera encontrá-las em qualquer ordem.
+
+Mudança: a busca agora transforma o termo em palavras e exige que **todas**
+apareçam (`LIKE ... AND LIKE ...`). Resultado:
+
+| Digitando | Encontra |
+| --- | --- |
+| `nota fiscal` | `Nota Fiscal Janeiro.pdf` e `nota-fiscal-fevereiro.pdf` |
+| `orcamento` | `Orçamento-2026.pdf` |
+| `ORÇAMENTO 2026` | `Orçamento-2026.pdf` |
+| `relatorio v2` | `relatorio_final-v2.txt` |
+| `50%` | `desconto 50%.pdf` (o `%` é texto, não curinga) |
+| `   ` | nada (busca vazia não devolve o disco inteiro) |
+
+Antes de mandar compilar, rodei uma simulação da função em Python com os 14
+casos dos testes — e ela pegou o `relatorio v2` que eu teria enviado quebrado.

@@ -227,61 +227,89 @@ impl Db {
 
     /// Busca por parte do nome.
     ///
-    /// Três decisões que valem registro:
+    /// Quatro decisões que valem registro:
     ///
     /// * **A busca é literal**: `%` e `_` digitados pela pessoa são tratados
     ///   como texto, não como curinga. Quem digita "50%" procura "50%".
     /// * **Acento não importa**: "orcamento" encontra "Orçamento". O `lower()`
-    ///   do SQLite só mexe em ASCII, então a normalização de acentos é feita em
-    ///   Rust (o banco guarda uma coluna `nome_busca` já normalizada).
-    /// * **Hífen não separa palavra**: "nota fiscal" encontra
-    ///   "nota-fiscal-fevereiro" — quem digita com espaço não deve precisar
-    ///   adivinhar o separador que o arquivo usa.
-    pub fn buscar(&self, termo: &str, tipo: Option<EntryKind>, limite: usize) -> Result<Vec<FileRecord>> {
-        let termo = termo.trim();
-        if termo.is_empty() {
+    ///   do SQLite só mexe em ASCII, então a normalização é feita em Rust e o
+    ///   banco guarda a coluna `nome_busca` já pronta.
+    /// * **Hífen, ponto e sublinhado não separam palavra**: "nota fiscal"
+    ///   encontra `nota-fiscal-fevereiro.pdf`.
+    /// * **Todas as palavras precisam aparecer, em qualquer ordem**:
+    ///   "escritorio contrato" encontra `Contrato - Escritório.pdf`. É o que a
+    ///   pessoa espera ao digitar duas palavras.
+    ///
+    /// O filtro por tipo usa duas consultas explícitas, e não parâmetros
+    /// montados na mão: a primeira palavra vai sempre como `?1`, e as demais
+    /// entram por `?2`, `?3`… Montar SQL por concatenação com `Box<dyn ToSql>`
+    /// funciona, mas é difícil de ler — e a busca é o lugar do código em que
+    /// qualquer erro vira "não acho meus arquivos".
+    pub fn buscar(
+        &self,
+        termo: &str,
+        tipo: Option<EntryKind>,
+        limite: usize,
+    ) -> Result<Vec<FileRecord>> {
+        let normalizado = normalizar(termo);
+        if normalizado.is_empty() {
             return Ok(Vec::new());
         }
 
-        let padrao = format!("%{}%", escapar_like(&normalizar(&termo)));
+        let palavras: Vec<String> = normalizado
+            .split_whitespace()
+            .map(|p| format!("%{}%", escapar_like(p)))
+            .collect();
+
         let limite = limite.min(5_000) as i64;
+        let quantas = palavras.len();
 
-        let sql = match tipo {
-            Some(_) => {
-                "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
-                        tamanho, modificado_em, aberto_em, protegido, em_uso
-                 FROM arquivos
-                 WHERE nome_busca LIKE ?1 ESCAPE '\\' AND tipo = ?2
-                 ORDER BY tamanho DESC LIMIT ?3"
-            }
-            None => {
-                "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
-                        tamanho, modificado_em, aberto_em, protegido, em_uso
-                 FROM arquivos
-                 WHERE nome_busca LIKE ?1 ESCAPE '\\'
-                 ORDER BY tamanho DESC LIMIT ?2"
-            }
+        // ?1 é a primeira palavra; as próximas ocupam ?2..?n; o tipo (quando
+        // existe) vem depois, e o limite por último.
+        let mut sql = String::from(
+            "SELECT id, volume_id, COALESCE(pasta_id, 0), nome, caminho, tipo,
+                    tamanho, modificado_em, aberto_em, protegido, em_uso
+             FROM arquivos
+             WHERE nome_busca LIKE ?1 ESCAPE '\\'",
+        );
+        for i in 1..quantas {
+            sql.push_str(&format!(
+                " AND nome_busca LIKE ?{} ESCAPE '\\'",
+                i + 1
+            ));
+        }
+
+        let posicao_tipo = quantas + 1;
+        if tipo.is_some() {
+            sql.push_str(&format!(" AND tipo = ?{posicao_tipo}"));
+        }
+        let posicao_limite = if tipo.is_some() {
+            posicao_tipo + 1
+        } else {
+            posicao_tipo
         };
+        sql.push_str(&format!(" ORDER BY tamanho DESC LIMIT ?{posicao_limite}"));
 
-        let mut stmt = self.conn().prepare(sql).map_err(erro)?;
+        let mut stmt = self.conn().prepare(&sql).map_err(erro)?;
 
-        // O `match` inteiro fica numa variável: assim o `stmt` morre depois do
-        // último uso da linha (o compilador aponta esse padrão no E0597).
-        let resultado = match tipo {
-            Some(t) => stmt
-                .query_map(
-                    params![padrao, tipo_para_texto(t), limite],
-                    linha_para_arquivo,
-                )
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(erro),
-            None => stmt
-                .query_map(params![padrao, limite], linha_para_arquivo)
-                .map_err(erro)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(erro),
-        };
+        // `params_from_iter` aceita uma lista heterogênea de parâmetros
+        // (texto, texto, …, inteiro), o que dispensa um ramo por combinação.
+        let mut parametros: Vec<rusqlite::types::Value> = palavras
+            .iter()
+            .map(|p| rusqlite::types::Value::Text(p.clone()))
+            .collect();
+        if let Some(t) = tipo {
+            parametros.push(rusqlite::types::Value::Text(
+                tipo_para_texto(t).to_string(),
+            ));
+        }
+        parametros.push(rusqlite::types::Value::Integer(limite));
+
+        let resultado = stmt
+            .query_map(rusqlite::params_from_iter(parametros), linha_para_arquivo)
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro);
         resultado
     }
 
@@ -566,9 +594,34 @@ mod tests {
 
     #[test]
     fn normalizar_tira_acento_separador_e_caixa() {
-        assert_eq!(normalizar("Orçamento-2026.pdf"), "orcamento 2026.pdf");
+        // O ponto **também** vira espaço: é o que faz "orcamento 2026"
+        // encontrar "Orçamento-2026.pdf". Por isso "pdf" fica separado.
+        assert_eq!(normalizar("Orçamento-2026.pdf"), "orcamento 2026 pdf");
         assert_eq!(normalizar("Nota   FISCAL"), "nota fiscal");
         assert_eq!(normalizar("Ação_JUDICIAL"), "acao judicial");
+        assert_eq!(normalizar("relatorio_final-v2.txt"), "relatorio final v2 txt");
+    }
+
+    #[test]
+    fn busca_acha_o_arquivo_por_qualquer_pedaco_do_nome() {
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[
+                item("Orçamento-2026.pdf", 100, "Doc"),
+                item("relatorio_final-v2.txt", 50, "Doc"),
+            ],
+        )
+        .unwrap();
+
+        for termo in ["orçamento", "orcamento", "2026", "pdf", "ORÇAMENTO 2026"] {
+            assert_eq!(
+                db.buscar(termo, None, 10).unwrap().len(),
+                1,
+                "não achou com {termo:?}"
+            );
+        }
+        assert_eq!(db.buscar("relatorio v2", None, 10).unwrap().len(), 1);
     }
 
     #[test]

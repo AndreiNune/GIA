@@ -3,7 +3,7 @@ import { Card, CardHead, Alert, Bar } from "./ui";
 import { Icon } from "./Icons";
 import { useStore } from "../lib/store";
 import { formatBytes, formatNumber } from "../lib/format";
-import { conteudoDaPasta, idadeDoRetrato } from "../lib/retrato";
+import { conteudoDaPasta, idadeDaMedicao, idadeDoRetrato } from "../lib/retrato";
 
 /**
  * A árvore do disco de verdade, navegável.
@@ -68,6 +68,8 @@ export function ArvoreDoDisco() {
   const naRaiz = atual.caminho.toLowerCase() === raiz.caminho.toLowerCase();
   const livre = retrato.disco.livre;
   const usado = Math.max(0, retrato.disco.total - livre);
+  const diasDaMedicao = idadeDaMedicao(retrato.disco.visto_em);
+  const porcentagemCatalogada = usado > 0 ? Math.min(1, raiz.total / usado) : 0;
 
   return (
     <Card>
@@ -110,14 +112,34 @@ export function ArvoreDoDisco() {
           </span>
         </div>
 
-        {/* Quanto do disco está usado — o mesmo número que o Windows mostra */}
-        <div style={{ display: "grid", gap: 4 }}>
+        {/* Dois números, e a diferença entre eles importa:
+            - "catalogado" é o que o Guilume leu e sabe explicar;
+            - "usado no disco" é o que o Windows mostra.
+            A distância entre os dois é o que o Guilume ainda não leu — e dizer
+            isso é melhor que escolher um dos dois e fingir que é o total. */}
+        <div style={{ display: "grid", gap: 6 }}>
           <Bar value={usado / Math.max(1, retrato.disco.total)} />
-          <div className="row-gap tiny faint" style={{ gap: 6 }}>
-            <span>{formatBytes(usado)} usados</span>
+          <div className="row-gap tiny faint" style={{ gap: 6, flexWrap: "wrap" }}>
+            <span>{formatBytes(usado)} usados no disco</span>
             <span>·</span>
             <span>{formatBytes(livre)} livres de {formatBytes(retrato.disco.total)}</span>
+            {diasDaMedicao !== null && diasDaMedicao > 0 && (
+              <>
+                <span>·</span>
+                <span title="O espaço livre muda a cada arquivo gravado">
+                  medido há {diasDaMedicao} dia{diasDaMedicao === 1 ? "" : "s"}
+                </span>
+              </>
+            )}
           </div>
+          {porcentagemCatalogada < 0.9 && (
+            <div className="tiny faint">
+              O Guilume leu {formatBytes(raiz.total)} ({Math.round(porcentagemCatalogada * 100)}%
+              do disco em uso). Os outros {formatBytes(Math.max(0, usado - raiz.total))} estão em
+              pastas que a leitura não alcançou — rode{" "}
+              <span className="mono">guilume ler C: tudo</span> para incluir as do sistema.
+            </div>
+          )}
         </div>
 
         {/* As pastas desta pasta */}

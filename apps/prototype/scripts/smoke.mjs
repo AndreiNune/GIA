@@ -229,6 +229,23 @@ if (retratoJson) {
     }
   }
 
+  // A tela precisa ser honesta sobre dois números diferentes:
+  //   - o que foi catalogado (o Guilume leu);
+  //   - o que o disco tem usado (o Windows mede).
+  // Se a leitura não alcançou boa parte do disco, tem de dizer isso — senão a
+  // pessoa acha que os 34 GB são tudo e que o disco está vazio.
+  const dados = JSON.parse(retratoJson);
+  const usado = Math.max(0, dados.disco.total - dados.disco.livre);
+  const proporcao = usado > 0 ? dados.arvore.total / usado : 1;
+  if (proporcao < 0.9 && !/pastas que a leitura não alcançou/.test(textoEspacos)) {
+    failures.push(
+      `leitura cobre só ${Math.round(proporcao * 100)}% do disco e a tela não avisa`,
+    );
+  }
+  if (/[0-9]+ dia\(s\)/.test(textoEspacos)) {
+    failures.push("a tela mostrou `dia(s)` em vez de `dias` — texto de máquina");
+  }
+
   // Navegar: abrir `Users` e voltar.
   if (!click(".nav-item", "Users")) failures.push("não consegui abrir a pasta Users");
   await wait(160);

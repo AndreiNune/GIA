@@ -96,3 +96,86 @@ apontou os dois. **Checagem que nunca falha não é checagem.**
 - Ver os arquivos de uma pasta, e não só as subpastas.
 - Duplicatas — a próxima peça, e a que rende espaço de verdade
   (`node_modules` de 110 MB repetido em dois projetos).
+
+---
+
+## §2 — "0 pastas catalogadas": a mensagem que mentia
+
+A primeira execução real do `retrato C:` respondeu:
+
+```
+(sem pastas guardadas — calculando a partir dos arquivos)
+
+  0 pastas catalogadas
+  34,9 GB em arquivos · maior pasta: C:
+  3,2 GB livre de 239,1 GB no disco
+```
+
+Três problemas, e o do meio é o mais grave.
+
+### 1. O cálculo anunciado não existia
+
+A mensagem dizia *"calculando a partir dos arquivos"*. O código imprimia isso e
+**passava direto** — nenhum cálculo. A tela só avisava que ia fazer algo que não
+fazia, e o resultado saía vazio.
+
+Este é o pior tipo de defeito do projeto até agora: não quebra, não estoura, e
+**afirma com convicção algo falso**. Quem lê acredita que o Guilume tentou.
+
+Agora existe `Db::arvore_dos_arquivos`: deriva a linhagem de cada arquivo
+(`C:\Users\Ana\Meu Drive\Form\a.3mf` gera quatro pastas), soma os bytes diretos e
+devolve ordenado por caminho. Uma varredura resolve o que a tabela `pastas` não
+tem — e a mensagem final diz que as pastas foram derivadas e que `guilume ler`
+as guarda.
+
+### 2. `3,2 GB livre de 239 GB`
+
+O espaço livre vem da última vez que os volumes foram listados. O banco do
+usuário tem o disco com 3,2 GB livres — possivelmente de semanas atrás, antes de
+esvaziar espaço. O número não é errado, é **velho**, e mostrava sem data.
+
+`visto_em` já estava gravado desde a primeira migração. Agora o retrato leva a
+data, e a tela mostra *"medido há 14 dias"* — não para alarmar, para informar.
+
+### 3. Dois números diferentes, e a distância entre eles importa
+
+| número | o que é |
+|---|---|
+| 34,9 GB catalogados | o que o Guilume **leu** e sabe explicar |
+| 236 GB usados | o que o Windows **mede** |
+
+A diferença não é erro: `guilume ler C:` sem `tudo` pula `Windows`, `Program
+Files`, `AppData`. A tela antes mostrava a barra de 236 GB e a lista de 34,9 GB
+como se falassem da mesma coisa.
+
+Agora, quando a leitura cobre menos de 90% do disco em uso, a tela diz:
+
+> O Guilume leu 34,9 GB (15% do disco em uso). Os outros 201 GB estão em pastas
+> que a leitura não alcançou — rode `guilume ler C: tudo` para incluir as do
+> sistema.
+
+Escolher um dos números e chamar de total seria mais bonito e mais falso.
+
+### O aviso de `unused_mut`
+
+`let mut db` no `retrato` não precisava de `mut`: `atualizar_protecao_se_preciso`
+recebe `&self`. Tirei — e o comentário no lugar explica por que os outros dois
+`mut db` da CLI (em `volumes` e `ler`) **precisam** ficar: eles chamam
+`salvar_volumes` e `gravar_itens`, que mudam o banco.
+
+### Como o teste sabe
+
+O smoke test agora lê o retrato e compara: se a árvore cobre menos de 90% do
+disco em uso e a tela **não** avisa, falha. Provado desligando o aviso:
+
+```
+✗ leitura cobre só 32% do disco e a tela não avisa
+```
+
+E confere que a tela não mostra texto de máquina como `dia(s)`.
+
+Testes novos em `gl-store`:
+`arvore_dos_arquivos_deriva_pastas_quando_a_tabela_esta_vazia` (apaga `pastas`
+de propósito, para exercitar o caso real) e
+`arvore_dos_arquivos_vem_ordenada_por_caminho` (a filha antes da mãe é o que
+impede o bug do §23 pelo outro lado).

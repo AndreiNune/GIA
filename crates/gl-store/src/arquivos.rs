@@ -309,6 +309,81 @@ impl Db {
         resultado
     }
 
+    /// Monta a árvore de pastas **a partir dos arquivos**, sem depender da
+    /// tabela `pastas`.
+    ///
+    /// ## Por que isto existe
+    ///
+    /// A tabela `pastas` só é preenchida durante uma leitura. Quem leu o disco
+    /// com uma versão antiga tem centenas de milhares de arquivos e **zero
+    /// pastas** — e o `retrato C:` respondeu "0 pastas catalogadas" com o disco
+    /// inteiro indexado.
+    ///
+    /// Pior: a mensagem na tela dizia "calculando a partir dos arquivos" e o
+    /// cálculo não existia. A tela afirmava algo que o código não fazia.
+    ///
+    /// Aqui a linhagem de cada arquivo é derivada do caminho, e cada pasta
+    /// aparece uma vez. Uma varredura de `arquivos` (0,3 s para 315 mil linhas)
+    /// resolve o que a tabela não tem.
+    ///
+    /// A proteção é recalculada por caminho, e não lida do arquivo: uma pasta
+    /// que hoje é cache pode ter sido gravada quando a regra ainda não existia.
+    pub fn arvore_dos_arquivos(&self, volume_id: i64) -> Result<Vec<PastaNaArvore>> {
+        use std::collections::HashMap;
+
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT caminho, tamanho FROM arquivos
+                  WHERE volume_id = ?1 AND tipo <> 'pasta'",
+            )
+            .map_err(erro)?;
+
+        let linhas = stmt
+            .query_map([volume_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+            })
+            .map_err(erro)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(erro)?;
+        drop(stmt);
+
+        // caminho da pasta -> (bytes direto nela, quantos arquivos direto nela)
+        let mut diretos: HashMap<String, (u64, i64)> = HashMap::new();
+
+        for (caminho, tamanho) in linhas {
+            let normalizado = caminho.replace('/', "\\");
+            let Some(pasta) = pasta_de(&normalizado) else {
+                continue; // arquivo solto na raiz do disco: não tem pasta
+            };
+            for ancestral in linhagem(&pasta) {
+                // Ancestral entra na árvore exista ou não arquivo direto nele:
+                // `C:\\Users` precisa aparecer mesmo que todo arquivo do perfil
+                // esteja dois níveis abaixo.
+                diretos.entry(ancestral).or_insert((0, 0));
+            }
+            let entrada = diretos.entry(pasta).or_insert((0, 0));
+            entrada.0 += tamanho;
+            entrada.1 += 1;
+        }
+
+        let mut saida: Vec<PastaNaArvore> = diretos
+            .into_iter()
+            .map(|(caminho, (bytes, arquivos))| PastaNaArvore {
+                profundidade: profundidade_de(&caminho),
+                protegida: !gl_platform::protected::verificar(Path::new(&caminho), None).e_livre(),
+                caminho,
+                bytes,
+                arquivos,
+            })
+            .collect();
+
+        // A montagem da árvore espera ordenação por caminho: a pasta antes das
+        // filhas. Ordenar aqui evita que cada consumidor tenha de lembrar.
+        saida.sort_by(|a, b| a.caminho.cmp(&b.caminho));
+        Ok(saida)
+    }
+
     /// Pastas calculadas agora, a partir dos arquivos já guardados.
     ///
     /// ## Por que existe, se `pastas` já tem a soma
@@ -696,6 +771,69 @@ fn erro(e: rusqlite::Error) -> gl_core::Error {
 mod tests {
     use super::*;
     use gl_core::EntryKind;
+
+    #[test]
+    fn arvore_dos_arquivos_deriva_pastas_quando_a_tabela_esta_vazia() {
+        // O caso real: banco com 315 mil arquivos e ZERO pastas (leitura feita
+        // por versão antiga). Antes, `retrato C:` respondia "0 pastas
+        // catalogadas" e a tela não mostrava nada.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(
+            v,
+            &[
+                item("grande.zip", 700_000, r"Meu Drive\FACUL"),
+                item("filme.mp4", 80_000, r"Downloads"),
+                item("nota.pdf", 1_000, r"Documents"),
+            ],
+        )
+        .unwrap();
+
+        // `gravar_itens` preenche `pastas` pelos gatilhos — mas quem leu o
+        // disco numa versão antiga não tem nada lá. O teste apaga a tabela de
+        // propósito, para exercitar exatamente o caso que o comando enfrentou.
+        db.conn_raw().execute("DELETE FROM pastas", []).unwrap();
+        assert!(db.pastas_do_disco(v).unwrap().is_empty(), "precisa estar vazio");
+
+        let arvore = db.arvore_dos_arquivos(v).unwrap();
+
+        let caminhos: Vec<&str> = arvore.iter().map(|p| p.caminho.as_str()).collect();
+        assert!(
+            caminhos.contains(&r"C:\Users\Ana\Meu Drive\FACUL"),
+            "faltou a pasta: {caminhos:?}"
+        );
+        // Ancestral sem arquivo direto também precisa existir, senão a árvore
+        // não tem onde pendurar a pasta filha.
+        assert!(
+            caminhos.contains(&r"C:\Users\Ana\Meu Drive"),
+            "faltou o ancestral: {caminhos:?}"
+        );
+        assert!(caminhos.contains(&r"C:\Users"), "faltou C:\\Users: {caminhos:?}");
+
+        // Bytes são só os arquivos DIRETOS na pasta (a soma da árvore é outra).
+        let facul = arvore
+            .iter()
+            .find(|p| p.caminho.ends_with("FACUL"))
+            .expect("FACUL");
+        assert_eq!((facul.bytes, facul.arquivos), (700_000, 1));
+
+        // A raiz do disco não é pasta e não pode aparecer.
+        assert!(!caminhos.contains(&"C:"), "a raiz virou pasta: {caminhos:?}");
+    }
+
+    #[test]
+    fn arvore_dos_arquivos_vem_ordenada_por_caminho() {
+        // A montagem da árvore depende disto: a pasta antes das filhas. Sem a
+        // ordem, a filha cai na raiz — o bug do §23, mas pelo outro lado.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("a.txt", 10, r"Zulu"), item("b.txt", 10, r"Alfa")])
+            .unwrap();
+
+        let arvore = db.arvore_dos_arquivos(v).unwrap();
+        let caminhos: Vec<&str> = arvore.iter().map(|p| p.caminho.as_str()).collect();
+        let mut ordenado = caminhos.clone();
+        ordenado.sort();
+        assert_eq!(caminhos, ordenado, "precisa vir ordenada por caminho");
+    }
 
     fn item(nome: &str, tamanho: u64, pasta: &str) -> ArquivoNovo {
         ArquivoNovo {

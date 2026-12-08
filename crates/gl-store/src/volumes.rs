@@ -64,6 +64,28 @@ impl Db {
         resultado
     }
 
+    /// Quando o tamanho e o espaço livre deste disco foram medidos, em
+    /// segundos desde 1970. `None` quando o disco não está no banco.
+    ///
+    /// ## Por que isto importa
+    ///
+    /// O espaço livre muda a cada arquivo gravado. Um "3 GB livres" medido há
+    /// duas semanas e mostrado sem data é pior que não mostrar: a pessoa
+    /// acredita no número e decide com ele. Com a data, o número vira
+    /// informação — "3,2 GB livres, medido há 14 dias".
+    pub fn quando_foi_medido(&self, letra: &str) -> Result<Option<i64>> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT visto_em FROM volumes WHERE letra = ?1")
+            .map_err(erro)?;
+        let mut linhas = stmt.query_map([letra], |r| r.get::<_, i64>(0)).map_err(erro)?;
+        match linhas.next() {
+            Some(Ok(v)) => Ok(Some(v)),
+            Some(Err(e)) => Err(erro(e)),
+            None => Ok(None),
+        }
+    }
+
     /// Um disco pela letra (`"C:"`).
     pub fn volume_por_letra(&self, letra: &str) -> Result<Option<Volume>> {
         let mut stmt = self

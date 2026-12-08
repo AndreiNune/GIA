@@ -611,6 +611,10 @@ struct DiscoDoRetrato {
     rotulo: String,
     total: u64,
     livre: u64,
+    /// Quando `total` e `livre` foram medidos, em segundos desde 1970 (`0` =
+    /// não sei). A janela usa isto para dizer a idade do número em vez de
+    /// mostrar "3 GB livres" de duas semanas atrás como se fosse agora.
+    visto_em: i64,
 }
 
 #[derive(serde::Serialize)]
@@ -634,7 +638,9 @@ struct PastaDoRetrato {
 /// ainda é um protótipo.
 fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
     let letra = gl_scanner::normalizar_letra(letra)?;
-    let mut db = abrir_banco()?;
+    // Sem `mut`: nenhuma consulta abaixo altera o banco. `atualizar_protecao_se_preciso`
+    // recebe `&self` porque grava pelo `Connection` interior, não pela `Db`.
+    let db = abrir_banco()?;
 
     let Some(disco) = db.volume_por_letra(&letra)? else {
         println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
@@ -648,12 +654,21 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         println!("  ({corrigidos} arquivo(s) reclassificados com as regras atuais)");
     }
 
-    let pastas = db.pastas_do_disco(disco.id.0)?;
-    if pastas.is_empty() {
-        // A tabela `pastas` só é preenchida durante uma leitura. Quem leu o
-        // disco com versão antiga tem arquivos e nenhuma pasta: calcula agora.
-        println!("  (sem pastas guardadas — calculando a partir dos arquivos)");
-    }
+    // A tabela `pastas` só é preenchida durante uma leitura. Quem leu o disco
+    // com versão antiga tem centenas de milhares de arquivos e nenhuma pasta —
+    // foi o que aconteceu na primeira execução real: "0 pastas catalogadas".
+    //
+    // Antes esta mensagem dizia "calculando a partir dos arquivos" e o cálculo
+    // **não existia**: o código avisava para depois não fazer. Agora faz.
+    let (pastas, calculadas) = {
+        let guardadas = db.pastas_do_disco(disco.id.0)?;
+        if guardadas.is_empty() {
+            println!("  (sem pastas guardadas — derivando dos arquivos já lidos)");
+            (db.arvore_dos_arquivos(disco.id.0)?, true)
+        } else {
+            (guardadas, false)
+        }
+    };
 
     let dicas = DicasDeArvore {
         pastas: &pastas,
@@ -685,6 +700,7 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
             rotulo: disco.rotulo.clone(),
             total: disco.total,
             livre: disco.livre,
+            visto_em: db.quando_foi_medido(&letra)?.unwrap_or(0),
         },
         maiores_pastas,
         arvore,
@@ -726,6 +742,9 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         .unwrap_or(&letra);
 
     println!("\nRetrato de {letra} salvo em:\n  {}", caminho.display());
+    if calculadas {
+        println!("  (pastas derivadas dos arquivos: rode `guilume ler {letra}` para guardar)");
+    }
     println!("\n  {} pastas catalogadas", milhar(todas.len() as u64));
     println!(
         "  {} em arquivos · maior pasta: {maior}",
@@ -733,9 +752,13 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
     );
     if !retrato.arvore.caminho.is_empty() {
         println!(
-            "  {} livre de {} no disco",
+            "  {} livre de {} no disco{}",
             format_size(retrato.disco.livre),
-            format_size(retrato.disco.total)
+            format_size(retrato.disco.total),
+            match idade_em_dias(retrato.disco.visto_em) {
+                0 => String::new(),
+                dias => format!(" (medido há {dias} dia(s))"),
+            }
         );
     }
     Ok(())
@@ -887,6 +910,18 @@ fn raiz_do_projeto() -> Option<std::path::PathBuf> {
 /// Sem biblioteca de data de propósito: a tela só precisa saber se o retrato é
 /// de hoje, de ontem ou de semana passada, e uma subtração resolve isso sem
 /// arrastar fuso horário para dentro do cálculo.
+/// Quantos dias desde uma medição (em segundos desde 1970). `0` = hoje ou não sei.
+fn idade_em_dias(quando: i64) -> i64 {
+    if quando <= 0 {
+        return 0;
+    }
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    ((agora - quando).max(0)) / 86_400
+}
+
 fn agora() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

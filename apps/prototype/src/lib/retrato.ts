@@ -45,6 +45,8 @@ export interface Retrato {
     rotulo: string;
     total: number;
     livre: number;
+    /** Segundos desde 1970 em que `total`/`livre` foram medidos. `0` = não sei. */
+    visto_em?: number;
   };
   maiores_pastas: { caminho: string; total: number; arquivos: number }[];
   arvore: NoDaArvore;
@@ -206,4 +208,18 @@ export function pastaAcima(caminho: string, letra: string): string | null {
 /** Os arquivos e pastas de uma pasta, do maior para o menor. */
 export function conteudoDaPasta(no: NoDaArvore): NoDaArvore[] {
   return [...no.filhos].sort((a, b) => b.total - a.total);
+}
+
+/**
+ * Quantos dias desde que o espaço do disco foi medido. `null` quando não se
+ * sabe.
+ *
+ * Isto existe porque espaço livre muda a cada arquivo gravado. "3 GB livres"
+ * medido há duas semanas e mostrado sem data é pior que não mostrar: a pessoa
+ * acredita no número e decide com ele.
+ */
+export function idadeDaMedicao(segundos: number | undefined): number | null {
+  if (!segundos || segundos <= 0) return null;
+  const agora = Date.now() / 1000;
+  return Math.max(0, Math.floor((agora - segundos) / 86_400));
 }

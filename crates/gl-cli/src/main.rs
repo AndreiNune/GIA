@@ -776,6 +776,20 @@ pub struct DicasDeArvore<'a> {
     pub soltos_na_raiz: (u64, u64),
 }
 
+/// Uma pasta durante a montagem: filhos como **índices**, não como nós.
+///
+/// Existe para a montagem ser linear. Construir a árvore aninhada enquanto se
+/// percorre a lista obrigaria a mover subárvores inteiras; com índices, cada
+/// pasta é só um número e o aninhamento acontece uma vez, no fim.
+struct Plano {
+    nome: String,
+    caminho: String,
+    aqui: u64,
+    arquivos: u64,
+    protegida: bool,
+    filhos: Vec<usize>,
+}
+
 /// Monta a árvore do disco com a soma de cada pasta incluindo subpastas.
 ///
 /// ## A conta
@@ -785,44 +799,101 @@ pub struct DicasDeArvore<'a> {
 /// * `aqui` — bytes dos arquivos que estão **direto** nela;
 /// * `total` — `aqui` mais o `total` de cada filha.
 ///
-/// O `total` **não** vem de `calculadas`: aquela consulta exclui arquivo
-/// protegido, e a árvore mostra a pasta `Windows` com o tamanho real dela. Somar
-/// de baixo para cima usa a mesma base para todo mundo, e o número bate com o
-/// disco.
+/// O `total` **não** vem de `pastas_calculadas`: aquela consulta exclui arquivo
+/// protegido, e a árvore mostra a pasta `Windows` com o tamanho real dela.
+/// Somar de baixo para cima usa a mesma base para todo mundo.
+///
+/// ## Por que não buscar o pai descendo a árvore
+///
+/// A primeira versão, para cada pasta, procurava o pai descendo a árvore desde
+/// a raiz. Funciona, e é **quadrático**: com as 44.430 pastas do disco real o
+/// `retrato C:` levava **64 segundos** — medido, não estimado. O comando
+/// parecia travado: a última linha impressa era "derivando dos arquivos" e
+/// nada vinha depois.
+///
+/// A lista de pastas já vem **ordenada por caminho**, e ordem de caminho
+/// garante que a mãe aparece antes das filhas. Isso permite guardar uma pilha
+/// de ancestrais: a mãe de uma pasta de profundidade `p` está na posição
+/// `p - 1`. Uma passada, sem busca — **0,07 s** para as mesmas 44 mil pastas.
 fn montar_arvore(letra: &str, dicas: &DicasDeArvore<'_>) -> NoDaArvore {
     let raiz_nome = letra.trim_end_matches(':').to_string();
-    let mut raiz = NoDaArvore {
+
+    // Índice 0 é a raiz do disco.
+    let mut planos: Vec<Plano> = vec![Plano {
         nome: format!("{raiz_nome}:"),
         caminho: letra.to_string(),
         aqui: dicas.soltos_na_raiz.0,
-        total: 0,
         arquivos: dicas.soltos_na_raiz.1,
         protegida: false,
         filhos: Vec::new(),
-    };
+    }];
 
-    // `pastas` vem ordenado por caminho, então a pasta-mãe sempre aparece antes
-    // da filha. Isso permite pendurar cada nó no lugar certo numa passada só.
-    for pasta in dicas.pastas {
-        let no = NoDaArvore {
+    // `pilha[d]` é o índice do ancestral de profundidade `d` do caminho atual.
+    let mut pilha: Vec<usize> = vec![0];
+
+    // A ordem é garantida por quem chama, mas ordenar de novo custa pouco e
+    // protege contra um chamador que esqueça.
+    let mut ordenadas: Vec<&gl_store::PastaNaArvore> = dicas.pastas.iter().collect();
+    ordenadas.sort_by(|a, b| a.caminho.cmp(&b.caminho));
+
+    for pasta in ordenadas {
+        let profundidade = pasta.caminho.matches('\\').count();
+        let indice = planos.len();
+        planos.push(Plano {
             nome: nome_da_pasta(&pasta.caminho).to_string(),
             caminho: pasta.caminho.clone(),
             aqui: pasta.bytes,
-            total: pasta.bytes,
             arquivos: pasta.arquivos.max(0) as u64,
             protegida: pasta.protegida,
             filhos: Vec::new(),
+        });
+
+        // A mãe está no nível imediatamente acima. Cortar a pilha descarta os
+        // ancestrais de outra linha, que não servem mais.
+        pilha.truncate(profundidade);
+        let pai = match profundidade.checked_sub(1).and_then(|p| pilha.get(p)) {
+            Some(&posicao) => posicao,
+            // Pasta cuja mãe não está no banco (leitura antiga): pendura na
+            // raiz para não sumir do total.
+            None => 0,
         };
-        let pai = caminho_do_pai(&no.caminho, letra);
-        if let Some(alvo) = achar_mut(&mut raiz, &pai) {
-            alvo.filhos.push(no);
-        } else {
-            // Pasta cuja mãe não está no banco (leitura antiga, ou mãe
-            // protegida e não gravada): pendura na raiz para não sumir.
-            raiz.filhos.push(no);
-        }
+        planos[pai].filhos.push(indice);
+        pilha.push(indice);
     }
 
+    // Montagem final, de trás para frente: toda filha tem índice maior que o
+    // da mãe (a mãe já existia quando a filha foi criada). Cada nó é movido uma
+    // vez só, sem clonar subárvore.
+    let mut nos: Vec<Option<NoDaArvore>> = planos
+        .iter()
+        .map(|p| {
+            Some(NoDaArvore {
+                nome: p.nome.clone(),
+                caminho: p.caminho.clone(),
+                aqui: p.aqui,
+                total: p.aqui,
+                arquivos: p.arquivos,
+                protegida: p.protegida,
+                filhos: Vec::with_capacity(p.filhos.len()),
+            })
+        })
+        .collect();
+
+    for indice in (0..planos.len()).rev() {
+        let filhos: Vec<NoDaArvore> = planos[indice]
+            .filhos
+            .iter()
+            .filter_map(|&i| nos[i].take())
+            .collect();
+        // `take` deixa `None` no lugar e o nó sai de `nos` para ser pendurado.
+        // Sem devolvê-lo, a raiz e os ancestrais seriam perdidos e a árvore
+        // sairia vazia.
+        let mut no = nos[indice].take().expect("cada nó é retirado uma vez");
+        no.filhos = filhos;
+        nos[indice] = Some(no);
+    }
+
+    let mut raiz = nos[0].take().expect("a raiz é montada");
     somar(&mut raiz);
     raiz.ordenar();
     raiz
@@ -839,51 +910,13 @@ fn somar(no: &mut NoDaArvore) {
     no.arquivos += arquivos_das_filhas;
 }
 
-/// Procura o nó cujo caminho é exatamente `caminho`.
-///
-/// ## O erro que esta função já teve
-///
-/// A primeira versão só descia quando `caminho.len() > filho.caminho.len()` —
-/// "o alvo tem de ser mais fundo que o filho". Mas quando o alvo **é** o filho
-/// (`C:\Users\drein` dentro de `C:\Users`) os dois têm o mesmo comprimento, e
-/// a condição era falsa. Resultado: nenhuma subpasta era encontrada, tudo caía
-/// na raiz, e a "árvore" virava uma lista achatada. A soma continuava batendo
-/// (a soma de todos os `aqui` é a mesma), então o número escondia o defeito.
-///
-/// A comparação certa é `>=`: o alvo pode ser o próprio filho ou algo abaixo
-/// dele. `get(..n)` em vez de `[..n]` porque fatiar em posição que não é limite
-/// de caractere (nome com acento) mata o programa em vez de errar.
-fn achar_mut<'a>(no: &'a mut NoDaArvore, caminho: &str) -> Option<&'a mut NoDaArvore> {
-    if no.caminho.eq_ignore_ascii_case(caminho) {
-        return Some(no);
-    }
-    for filho in no.filhos.iter_mut() {
-        if caminho.len() >= filho.caminho.len()
-            && caminho
-                .get(..filho.caminho.len())
-                .is_some_and(|p| p.eq_ignore_ascii_case(&filho.caminho))
-        {
-            if let Some(achado) = achar_mut(filho, caminho) {
-                return Some(achado);
-            }
-        }
-    }
-    None
-}
+
 
 /// Todas as pastas da árvore numa lista, sem a raiz.
 fn achatar<'a>(no: &'a NoDaArvore, saida: &mut Vec<&'a NoDaArvore>) {
     for filho in &no.filhos {
         saida.push(filho);
         achatar(filho, saida);
-    }
-}
-
-fn caminho_do_pai(caminho: &str, letra: &str) -> String {
-    match caminho.rfind('\\') {
-        Some(posicao) => caminho[..posicao].to_string(),
-        // Pasta direto na raiz (`C:\Users`) tem `C:` como pai.
-        None => letra.trim_end_matches('\\').to_string(),
     }
 }
 
@@ -1054,6 +1087,66 @@ mod testes {
         let ana = &raiz.filhos[1].filhos[0];
         assert_eq!(ana.nome, "Ana");
         assert_eq!(ana.filhos[0].nome, "Grande", "e o maior primeiro lá dentro");
+    }
+
+    #[test]
+    fn arvore_nao_cai_toda_na_raiz_com_muitas_pastas() {
+        // O `retrato C:` levava 64 segundos no disco real (44.430 pastas)
+        // porque, para cada pasta, procurava o pai descendo a árvore desde a
+        // raiz. O usuário via "derivando dos arquivos" e nada depois: parecia
+        // travado, não lento.
+        //
+        // Este teste não mede tempo (seria frágil). Mede o defeito de
+        // estrutura que a reescrita tinha de evitar: cada pasta pendurada no
+        // lugar certo, em profundidade grande, e nenhuma sobrando na raiz.
+        // A barra vem de `char::from(92)` em vez de aparecer no fonte: assim
+        // este teste fala de árvore, e não de escape de string.
+        let b = char::from(92).to_string();
+        let separa = |a: &str, c: &str| format!("{a}{b}{c}");
+
+        let mut pastas = Vec::new();
+        // Os ancestrais precisam existir: sem eles toda pasta viraria órfã e
+        // cairia na raiz pelo caminho de segurança — o teste passaria a medir
+        // outra coisa.
+        let users = separa("C:", "Users");
+        pastas.push(na_arvore(&users, 0, 0, false));
+        let ana = separa(&users, "Ana");
+        pastas.push(na_arvore(&ana, 0, 0, false));
+        for ramo in 0..10 {
+            // 10 ramos de 200 níveis: caminhos longos, ancestrais comuns.
+            let mut caminho = separa(&ana, &format!("ramo{ramo}"));
+            pastas.push(na_arvore(&caminho, 10, 1, false));
+            for nivel in 0..200 {
+                caminho = separa(&caminho, &format!("n{nivel}"));
+                pastas.push(na_arvore(&caminho, 10, 1, false));
+            }
+        }
+        let dicas = DicasDeArvore {
+            pastas: &pastas,
+            soltos_na_raiz: (0, 0),
+        };
+        let raiz = montar_arvore("C:", &dicas);
+
+        // A raiz do disco tem um filho direto só: `Users`.
+        let nomes_raiz: Vec<&str> = raiz.filhos.iter().map(|f| f.nome.as_str()).collect();
+        assert_eq!(nomes_raiz, vec!["Users"], "raiz ficou com {nomes_raiz:?}");
+
+        // O ramo 0 tem de descer 200 níveis, não ficar raso.
+        let mut no = &raiz.filhos[0];
+        let mut profundidade = 0;
+        while let Some(filho) = no.filhos.first() {
+            no = filho;
+            profundidade += 1;
+            assert!(profundidade <= 400, "a árvore funda demais: provável ciclo");
+        }
+        assert!(
+            profundidade > 190,
+            "a árvore ficou rasa ({profundidade} níveis): as pastas caíram na raiz"
+        );
+
+        // A soma da raiz tem de ser o total de todas as pastas.
+        assert_eq!(raiz.total, 10 * 201 * 10, "soma da raiz errada");
+        assert_eq!(raiz.arquivos, 10 * 201);
     }
 
     #[test]

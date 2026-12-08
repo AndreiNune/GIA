@@ -258,3 +258,86 @@ negativo, não quebrava nada. Só estava errado por um fator de dois.
 
 O que o pegou não foi um teste, foi a **comparação entre duas execuções**. Um
 número sozinho não denuncia erro; dois números da mesma coisa, sim.
+
+## §4 — 64 segundos para montar a árvore
+
+A terceira execução do mesmo comando terminou assim:
+
+```
+(sem pastas guardadas — derivando dos arquivos já lidos)
+```
+
+e nada mais. Sem erro, sem mensagem, sem prompt de volta. Parecia travado.
+
+Não estava. Estava **lento**, e o número só apareceu quando o problema foi
+medido fora do programa que trava.
+
+### Onde estava o tempo
+
+Três suspeitos, dois inocentes:
+
+| Etapa | 315 mil arquivos / 44 mil pastas | Veredito |
+|---|---|---|
+| `arvore_dos_arquivos` (SQLite) | 0,81 s | inocente |
+| `bytes_soltos_na_raiz` (2ª varredura) | 0,10 s | inocente |
+| `montar_arvore` (em memória) | **64,3 s** | culpada |
+
+O banco não era o problema; a montagem em memória era 80 vezes mais lenta que
+tudo o mais junto. E a montagem não faz nada de caro — só pendura uma pasta na
+outra.
+
+### A causa
+
+Para cada pasta, a função procurava o pai **descendo a árvore desde a raiz**:
+
+```rust
+fn achar_mut(...) -> Option<&mut NoDaArvore> {
+    if no.caminho == caminho { return Some(no); }
+    for filho in &mut no.filhos {
+        if let Some(achado) = achar_mut(filho, caminho) { return Some(achado); }
+    }
+    None
+}
+```
+
+Cada pasta nova refazia o caminho inteiro desde a raiz. Com 44 mil pastas
+aninhadas, isso é da ordem de **dois bilhões de comparações de `String`** —
+quadrático, e invisível no código de 6 linhas.
+
+O detalhe que resolve: **a lista de pastas já vem ordenada por caminho**. Em
+ordem de caminho, a mãe aparece sempre antes das filhas. Então basta uma pilha
+de ancestrais: a mãe de uma pasta de profundidade `p` está na posição `p - 1`
+da pilha. Nada de busca.
+
+### O resultado
+
+| | antes | depois |
+|---|---|---|
+| 44 mil pastas | 64,3 s | **0,07 s** |
+
+Medido, não estimado: a simulação roda as duas versões sobre a mesma lista de
+caminhos e compara a estrutura resultante e a soma total. O total confere
+(`44.007.500` bytes nos `44.001` nós).
+
+A montagem usa **índices** em vez de nós aninhados durante a passagem, e
+aninha de trás para frente no fim. Duas tentativas anteriores foram
+descartadas: um contador em `thread_local` (sem sentido para o problema) e uma
+montagem recursiva que clonava subárvores inteiras (quadrática em memória, o
+mesmo defeito com outra roupa).
+
+### Por que o teste não mede tempo
+
+Um teste que falha porque a máquina de CI estava ocupada é pior que teste
+nenhum. O teste novo mede o **defeito de estrutura**: 2.022 pastas em 10 ramos
+de 200 níveis, e ele exige que a raiz do disco tenha um único filho (`Users`)
+e que a árvore desça mais de 190 níveis. Se a busca do pai voltar a errar, as
+pastas caem na raiz e o teste vê isso pelo formato da árvore, não por um
+cronômetro.
+
+### O que ficou de fora
+
+A linha `unused_mut` na primeira execução apontava para `let db` — corrigido
+junto. O comando ainda não imprime progresso durante a montagem; com 0,07 s
+não faz falta, mas se a árvore voltar a ficar lenta o usuário vai ver a mesma
+tela silenciosa de antes. Uma linha de progresso seria mais honesta que o
+silêncio.

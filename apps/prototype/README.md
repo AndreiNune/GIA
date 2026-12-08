@@ -1,4 +1,4 @@
-# Protótipo de interface do DiskMind
+# Protótipo de interface do Guilume
 
 Aplicação React + Vite que serve como **especificação viva** da GUI: valida a
 linguagem visual e os fluxos antes de traduzi-los para egui.

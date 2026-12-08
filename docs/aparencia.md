@@ -27,7 +27,7 @@ O usuário escolhe **uma** cor. O resto é derivado:
 | contornos, trilhos, hovers | mistura da cor com a superfície |
 
 Consequência prática: um amarelo claríssimo no modo claro não deixa o texto
-ilegível — o DiskMind escurece o tom de ação e mantém o resto do texto com
+ilegível — o Guilume escurece o tom de ação e mantém o resto do texto com
 luminosidade própria. Um rosa no modo escuro não vira fundo: o fundo continua
 quase preto, e o rosa aparece onde precisa aparecer.
 
@@ -78,9 +78,9 @@ Regras:
 
 | Linguagem | Onde | Chave |
 | --- | --- | --- |
-| protótipo web | `localStorage` | `diskmind.appearance.v1` |
+| protótipo web | `localStorage` | `guilume.appearance.v1` |
 | egui | `eframe` storage (a implementar) | a mesma chave |
-| modo (compatibilidade) | `localStorage` | `diskmind.theme` |
+| modo (compatibilidade) | `localStorage` | `guilume.theme` |
 
 O formato é o mesmo nos dois lados:
 
@@ -99,7 +99,7 @@ O formato é o mesmo nos dois lados:
 O menu é montado a partir de `src/data/modules.ts`. Cada módulo tem rótulo,
 ícone, resumo e `available`. Guia e Configurações são fixos — são a saída de
 emergência quando o usuário esconde o resto. O estado fica em
-`diskmind.modules.v1`.
+`guilume.modules.v1`.
 
 ## 6. Linguagem: o que não aparece na tela
 
@@ -122,7 +122,7 @@ telas e falha se encontrar qualquer termo da lista interna.
 
 ## 7. Telas menores
 
-A janela do DiskMind é redimensionável. Abaixo de 1120 px a sidebar encolhe,
+A janela do Guilume é redimensionável. Abaixo de 1120 px a sidebar encolhe,
 as grades viram uma coluna e a prévia ocupa a janela inteira. Quem prefere
 menos movimento no sistema (`prefers-reduced-motion`) tem as animações
 desligadas sem precisar configurar nada. Regras em

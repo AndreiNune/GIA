@@ -40,7 +40,7 @@ export function Config() {
       <div className="page-head">
         <div className="page-head__text">
           <p className="eyebrow">Configurações</p>
-          <h1 className="page-title">Ajustes do DiskMind</h1>
+          <h1 className="page-title">Ajustes do Guilume</h1>
           <p className="page-sub">
             Aqui fica o que não é aparência: quais partes aparecem no menu, como a busca se comporta e
             o que o assistente pode fazer. As regras de segurança não mudam.
@@ -280,7 +280,7 @@ export function Config() {
                 </div>
               </Card>
               <Alert tone="info" icon="info">
-                <b>Como o assistente conversa com o DiskMind.</b>
+                <b>Como o assistente conversa com o Guilume.</b>
                 <p>
                   Por um canal separado, só para leitura e sugestões. Ele não tem acesso às suas
                   permissões nem à confirmação de limpezas.
@@ -292,19 +292,19 @@ export function Config() {
           {secao === "Seus dados" && (
             <>
               <Card>
-                <CardHead title="O que o DiskMind guarda" icon="database" />
+                <CardHead title="O que o Guilume guarda" icon="database" />
                 <div className="card__body">
                   <dl className="meta-list">
                     <div><dt>O que é guardado</dt><dd>a lista dos seus arquivos e os lugares</dd></div>
-                    <div><dt>Onde fica</dt><dd>só neste computador, na pasta do DiskMind</dd></div>
+                    <div><dt>Onde fica</dt><dd>só neste computador, na pasta do Guilume</dd></div>
                     <div><dt>Tamanho hoje</dt><dd>41,2 MB</dd></div>
                     <div><dt>Conteúdo dos arquivos</dt><dd>nunca é guardado nem enviado</dd></div>
-                    <div><dt>Internet</dt><dd>o DiskMind não usa a internet</dd></div>
+                    <div><dt>Internet</dt><dd>o Guilume não usa a internet</dd></div>
                   </dl>
                 </div>
                 <div className="setting-row">
                   <div className="setting-row__text">
-                    <b>Ajudar a melhorar o DiskMind</b>
+                    <b>Ajudar a melhorar o Guilume</b>
                     <small>Desligado. Nunca inclui nomes ou caminhos de arquivos.</small>
                   </div>
                   <Switch checked={false} onChange={() => {}} />

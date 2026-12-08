@@ -17,7 +17,7 @@ direto para `main`.
 
 `main` é sempre uma versão que existe de fato, com tag
 (`v0.1.0-alpha.1`, `v0.2.0-alpha.2`…). `develop` é o estado do próximo
-marco. O repositório do DiskMind nasce com as duas.
+marco. O repositório do Guilume nasce com as duas.
 
 ## 2. Branches de apoio
 
@@ -159,7 +159,7 @@ GIA/
 │       └── public/samples/     # miniaturas de exemplo (SVG)
 ├── crates/
 │   ├── dm-theme/               # tokens e temas claro/escuro para egui
-│   └── dm-gui/                 # binário diskmind-gui (shell de navegação)
+│   └── dm-gui/                 # binário guilume-gui (shell de navegação)
 └── docs/
     ├── git-flow.md             # este documento
     ├── interface.md            # arquitetura da interface e rotas

@@ -11,7 +11,7 @@ import { Bar, Ring } from "./ui";
 const GROUPS: { label: string; ids: ModuleId[] }[] = [
   { label: "Conhecer", ids: ["visao", "espacos", "arquivos", "assuntos"] },
   { label: "Cuidar", ids: ["limpeza", "organizar"] },
-  { label: "Seu DiskMind", ids: ["aparencia", "permissao", "ajuda", "config"] },
+  { label: "Seu Guilume", ids: ["aparencia", "permissao", "ajuda", "config"] },
 ];
 
 const RAIL: ModuleId[] = ["visao", "arquivos", "assuntos", "limpeza", "organizar", "ajuda"];
@@ -33,7 +33,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className={`app ${collapsed ? "app--collapsed" : ""}`}>
       {/* --------------------------------- rail -------------------------------- */}
       <nav className="rail" aria-label="Atalhos">
-        <button className="rail__brand" onClick={() => go("visao")} title="DiskMind" aria-label="Ir para a visão geral">
+        <button className="rail__brand" onClick={() => go("visao")} title="Guilume" aria-label="Ir para a visão geral">
           <Mark size={22} />
         </button>
 
@@ -90,7 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={15} />
           </button>
           <div className="sidebar__title">
-            DiskMind
+            Guilume
             <small>alpha</small>
           </div>
         </div>
@@ -206,7 +206,7 @@ function Topbar({ currentLabel }: { currentLabel: string }) {
   return (
     <header className="topbar">
       <div className="crumbs">
-        <span>DiskMind</span>
+        <span>Guilume</span>
         <Icon name="chevron-right" size={12} className="crumbs__sep" />
         <b>{currentLabel}</b>
       </div>

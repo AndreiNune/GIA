@@ -1,4 +1,4 @@
-//! Shell de navegação da GUI do DiskMind em egui.
+//! Shell de navegação da GUI do Guilume em egui.
 //!
 //! Esta é a Etapa 5 do documento (GUI: árvore, mapa de blocos, filtros,
 //! tarefas com progresso, cartão de consentimento). Por enquanto o esqueleto
@@ -20,22 +20,22 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([1000.0, 640.0])
-            .with_title("DiskMind"),
+            .with_title("Guilume"),
         ..Default::default()
     };
     eframe::run_native(
-        "DiskMind",
+        "Guilume",
         options,
-        Box::new(|_cc| Box::new(DiskMindApp::default())),
+        Box::new(|_cc| Box::new(GuilumeApp::default())),
     )
 }
 
-pub struct DiskMindApp {
+pub struct GuilumeApp {
     theme: Theme,
     page: Page,
 }
 
-impl Default for DiskMindApp {
+impl Default for GuilumeApp {
     fn default() -> Self {
         Self {
             // A versão escura (preto + dourado) é o padrão, como no protótipo.
@@ -45,7 +45,7 @@ impl Default for DiskMindApp {
     }
 }
 
-impl eframe::App for DiskMindApp {
+impl eframe::App for GuilumeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme.apply(ctx);
 
@@ -69,7 +69,7 @@ impl eframe::App for DiskMindApp {
     }
 }
 
-impl DiskMindApp {
+impl GuilumeApp {
     fn rail(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
         let t = self.theme.tokens().clone();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Center)));
@@ -171,7 +171,7 @@ impl DiskMindApp {
         child.add_space(14.0);
         child.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("DiskMind")
+                egui::RichText::new("Guilume")
                     .size(dm_theme::tokens::metrics::FS_LG)
                     .strong()
                     .color(t.text),
@@ -283,7 +283,7 @@ impl DiskMindApp {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         tb.label(
-            egui::RichText::new("DiskMind  ›  ")
+            egui::RichText::new("Guilume  ›  ")
                 .size(dm_theme::tokens::metrics::FS_SM)
                 .color(t.text_muted),
         );
@@ -362,7 +362,7 @@ impl DiskMindApp {
         );
         for item in [
             "● Varredura incremental C: · 68%",
-            "Banco: diskmind.db · 41,2 MB",
+            "Banco: guilume.db · 41,2 MB",
             "Daemon: conectado · pipe nomeado",
             "Helper: ativo, só leitura",
         ] {

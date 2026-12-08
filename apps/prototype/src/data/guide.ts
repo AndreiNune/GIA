@@ -29,13 +29,13 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     title: "Comece por aqui",
     icon: "play",
     module: "visao",
-    summary: "Três passos para o DiskMind conhecer os seus arquivos.",
+    summary: "Três passos para o Guilume conhecer os seus arquivos.",
     steps: [
       { text: "Abra Meus espaços e confira se todos os seus discos e o pendrive aparecem.", to: "espacos" },
       { text: "Toque em Iniciar busca no espaço que quiser conhecer. Pode deixar rodando: ele pausa sozinho quando o computador está ocupado.", to: "espacos" },
       { text: "Quando a busca terminar, abra a Visão geral. É ali que você vê o que ocupa mais espaço.", to: "visao" },
     ],
-    tip: "Na primeira vez demora alguns minutos. Depois, a busca fica bem mais rápida porque o DiskMind só confere o que mudou.",
+    tip: "Na primeira vez demora alguns minutos. Depois, a busca fica bem mais rápida porque o Guilume só confere o que mudou.",
   },
   {
     id: "encontrar-espaco",
@@ -101,14 +101,14 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     steps: [
       { text: "Abra Organizar. Aqui ficam os planos que você preparou e o histórico do que já foi feito.", to: "organizar" },
       { text: "Escolha um plano e leia a lista de itens. Toque na miniatura se quiser conferir algum.", to: "organizar" },
-      { text: "Toque em Confirmar e executar. Para planos grandes, o DiskMind pede uma segunda confirmação.", to: "organizar" },
+      { text: "Toque em Confirmar e executar. Para planos grandes, o Guilume pede uma segunda confirmação.", to: "organizar" },
       { text: "Se mudar de ideia depois, use Desfazer: o que foi movido volta para o lugar.", to: "organizar" },
     ],
     tip: "Se um arquivo mudou ou está aberto em outro programa, ele é deixado de lado na hora de executar. Você vê isso na lista.",
   },
   {
     id: "permissoes",
-    title: "Quando o DiskMind pede mais acesso",
+    title: "Quando o Guilume pede mais acesso",
     icon: "shield",
     module: "permissao",
     summary: "Algumas leituras o Windows só libera com a sua autorização.",
@@ -138,7 +138,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     title: "Deixar a navegação do seu jeito",
     icon: "sliders",
     module: "config",
-    summary: "Mostre só as partes do DiskMind que você usa.",
+    summary: "Mostre só as partes do Guilume que você usa.",
     steps: [
       { text: "Abra Configurações → Navegação.", to: "config" },
       { text: "Desligue o que você não usa. A parte some do menu na hora, sem perder nada.", to: "config" },

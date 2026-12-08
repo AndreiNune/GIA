@@ -1,9 +1,9 @@
 {
-  "name": "@diskmind/prototype",
+  "name": "@guilume/prototype",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Protótipo navegável da GUI do DiskMind (validação de linguagem visual e fluxos antes do egui)",
+  "description": "Protótipo navegável da GUI do Guilume (validação de linguagem visual e fluxos antes do egui)",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b && vite build",

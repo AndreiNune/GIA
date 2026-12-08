@@ -312,7 +312,7 @@ export function Visao() {
                         {a.detail
                           .replace(/MFT/g, "lista do disco")
                           .replace(/BLAKE3/g, "conteúdo")
-                          .replace(/helper|daemon/g, "DiskMind")
+                          .replace(/helper|daemon/g, "Guilume")
                           .replace(/\s{2,}/g, " ")
                           .trim()}
                       </div>

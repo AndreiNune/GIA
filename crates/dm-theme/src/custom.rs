@@ -58,7 +58,7 @@ impl Accent {
 }
 
 impl Default for Accent {
-    /// Azul-céu padrão do DiskMind.
+    /// Azul-céu padrão do Guilume.
     fn default() -> Self {
         Self::from_hex(0x14_79_C9)
     }

@@ -349,7 +349,7 @@ export const files: FileEntry[] = [
   {
     id: "f-010",
     name: "main.rs",
-    path: "C:\\Users\\andre\\Projetos\\diskmind\\crates\\dm-daemon\\src\\main.rs",
+    path: "C:\\Users\\andre\\Projetos\\guilume\\crates\\dm-daemon\\src\\main.rs",
     volume: "C:",
     kind: "codigo",
     size: 42_118,
@@ -360,7 +360,7 @@ export const files: FileEntry[] = [
     ownerApp: "Code",
     openNow: true,
     disposable: false,
-    tags: ["diskmind", "rust"],
+    tags: ["guilume", "rust"],
     thumb: "code",
     meta: {
       Linguagem: "Rust",
@@ -476,7 +476,7 @@ export const files: FileEntry[] = [
     meta: {
       Slides: "34",
       Autor: "André Nunes",
-      "Modelo": "DiskMind interno",
+      "Modelo": "Guilume interno",
     },
   },
   {
@@ -696,7 +696,7 @@ export const capabilities: Capability[] = [
     grantedUntil: "2026-12-08T19:42:00-03:00",
     expiresIn: "sessão termina em 41 min",
     what:
-      "O DiskMind vai ler a lista de índice interna do disco C: para mapear todos os arquivos em segundos.",
+      "O Guilume vai ler a lista de índice interna do disco C: para mapear todos os arquivos em segundos.",
     impact:
       "Nada será alterado, movido ou apagado. Só leitura. O computador pode ficar um pouco mais lento por cerca de 1 minuto.",
     why: "O Windows só permite essa leitura a administradores.",
@@ -713,7 +713,7 @@ export const capabilities: Capability[] = [
     status: "concedida",
     grantedUntil: "2026-12-08T19:42:00-03:00",
     expiresIn: "sessão termina em 41 min",
-    what: "O DiskMind vai ler o diário de alterações do volume C: para atualizar o inventário sem varrer tudo de novo.",
+    what: "O Guilume vai ler o diário de alterações do volume C: para atualizar o inventário sem varrer tudo de novo.",
     impact: "Só leitura. A varredura incremental fica muito mais rápida.",
     why: "O Windows só libera o diário de mudanças para administradores.",
     ifRefuse: "A varredura incremental funciona, comparando pasta por pasta.",
@@ -727,10 +727,10 @@ export const capabilities: Capability[] = [
     reversible: "Sim — nada é alterado",
     scope: "Sessão atual",
     status: "disponível",
-    what: "O DiskMind vai listar quais programas mantêm arquivos abertos, incluindo de outros usuários do computador.",
+    what: "O Guilume vai listar quais programas mantêm arquivos abertos, incluindo de outros usuários do computador.",
     impact: "Só leitura, por alguns segundos. Evita apagar um arquivo em uso.",
     why: "Só administradores enxergam processos de outros usuários.",
-    ifRefuse: "O DiskMind segue com a lista parcial; um arquivo em uso pode não ser detectado.",
+    ifRefuse: "O Guilume segue com a lista parcial; um arquivo em uso pode não ser detectado.",
   },
   {
     id: "ReadPrefetch",
@@ -741,7 +741,7 @@ export const capabilities: Capability[] = [
     reversible: "Sim — nada é alterado",
     scope: "C:\\Windows\\Prefetch",
     status: "disponível",
-    what: "O DiskMind vai ler os arquivos de Prefetch para estimar quando cada programa foi executado pela última vez.",
+    what: "O Guilume vai ler os arquivos de Prefetch para estimar quando cada programa foi executado pela última vez.",
     impact: "Só leitura. Melhora a estimativa de “último uso”.",
     why: "A pasta Prefetch é restrita a administradores.",
     ifRefuse: "O último uso continua estimado por data de modificação.",
@@ -755,7 +755,7 @@ export const capabilities: Capability[] = [
     reversible: "Sim — o rastreio é encerrado ao final",
     scope: "Sessão atual",
     status: "indisponível",
-    what: "O DiskMind vai observar, em tempo real, quais arquivos são lidos e gravados, com rastreio ETW.",
+    what: "O Guilume vai observar, em tempo real, quais arquivos são lidos e gravados, com rastreio ETW.",
     impact: "Pode aumentar o uso de CPU durante o rastreio. O rastreio é encerrado automaticamente.",
     why: "Rastreio de eventos do sistema exige administrador.",
     ifRefuse: "O recurso fica indisponível. Nenhuma outra função é afetada.",

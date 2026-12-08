@@ -19,7 +19,7 @@ const PEDIDOS = [
     risco: "nenhum",
     reversivel: "Sim — nada é alterado",
     concedido: true,
-    oQue: "O DiskMind vai ler a lista oficial de arquivos do disco C: para mapear tudo em segundos.",
+    oQue: "O Guilume vai ler a lista oficial de arquivos do disco C: para mapear tudo em segundos.",
     impacto:
       "Nada será alterado, movido ou apagado: é só leitura. O computador pode ficar um pouco mais lento por cerca de um minuto.",
     porque: "O Windows só libera essa lista para quem tem permissão de administrador.",
@@ -29,11 +29,11 @@ const PEDIDOS = [
     id: "novidades",
     titulo: "Saber o que mudou desde a última busca",
     simples: "Atualizar sem reler o disco inteiro",
-    semPermissao: "O DiskMind compara pasta por pasta",
+    semPermissao: "O Guilume compara pasta por pasta",
     risco: "nenhum",
     reversivel: "Sim — nada é alterado",
     concedido: true,
-    oQue: "O DiskMind vai consultar o registro de mudanças do Windows para saber o que entrou ou saiu.",
+    oQue: "O Guilume vai consultar o registro de mudanças do Windows para saber o que entrou ou saiu.",
     impacto: "Só leitura. A atualização fica muito mais rápida e leve.",
     porque: "Esse registro também é restrito a administradores.",
     seRecusar: "A atualização funciona, comparando pasta por pasta.",
@@ -42,11 +42,11 @@ const PEDIDOS = [
     id: "abertos",
     titulo: "Ver quais arquivos estão abertos em outros programas",
     simples: "Evitar mexer em um arquivo em uso",
-    semPermissao: "O DiskMind só enxerga o que você abriu",
+    semPermissao: "O Guilume só enxerga o que você abriu",
     risco: "baixo",
     reversivel: "Sim — nada é alterado",
     concedido: false,
-    oQue: "O DiskMind vai listar quais programas estão usando arquivos neste computador.",
+    oQue: "O Guilume vai listar quais programas estão usando arquivos neste computador.",
     impacto: "Só leitura, por alguns segundos. Ajuda a não atrapalhar o que está aberto.",
     porque: "Sem essa permissão, o Windows não mostra os programas de outras pessoas.",
     seRecusar: "Um arquivo em uso pode não ser percebido a tempo.",
@@ -55,11 +55,11 @@ const PEDIDOS = [
     id: "historico",
     titulo: "Ver quando cada programa foi aberto por último",
     simples: "Melhorar a estimativa de “sem uso há muito tempo”",
-    semPermissao: "O DiskMind usa a data dos arquivos",
+    semPermissao: "O Guilume usa a data dos arquivos",
     risco: "baixo",
     reversivel: "Sim — nada é alterado",
     concedido: false,
-    oQue: "O DiskMind vai consultar o histórico de programas abertos para estimar o último uso.",
+    oQue: "O Guilume vai consultar o histórico de programas abertos para estimar o último uso.",
     impacto: "Só leitura. Deixa as sugestões de limpeza mais certeiras.",
     porque: "O Windows guarda esse histórico em uma área restrita.",
     seRecusar: "A estimativa continua, só menos precisa.",
@@ -72,7 +72,7 @@ const PEDIDOS = [
     risco: "médio",
     reversivel: "Sim — o acompanhamento termina sozinho",
     concedido: false,
-    oQue: "O DiskMind vai acompanhar, por um tempo, quais arquivos estão sendo usados.",
+    oQue: "O Guilume vai acompanhar, por um tempo, quais arquivos estão sendo usados.",
     impacto: "Pode deixar o computador mais lento enquanto durar. Termina sozinho.",
     porque: "O Windows só permite esse acompanhamento com permissão de administrador.",
     seRecusar: "Nada mais é afetado: as outras funções continuam iguais.",
@@ -96,7 +96,7 @@ export function Permissao() {
       <div className="page-head">
         <div className="page-head__text">
           <p className="eyebrow">Permissão de administrador</p>
-          <h1 className="page-title">Quando o DiskMind precisa de mais acesso</h1>
+          <h1 className="page-title">Quando o Guilume precisa de mais acesso</h1>
           <p className="page-sub">
             Algumas informações o Windows só libera com a sua autorização. Quando isso acontecer, você
             vê exatamente o que vai ser feito — e pode dizer não sem quebrar nada.
@@ -270,7 +270,7 @@ export function Permissao() {
                     toast({
                       tone: "info",
                       title: "Sem problemas",
-                      body: "O DiskMind continua funcionando, com algumas informações marcadas como Estimado.",
+                      body: "O Guilume continua funcionando, com algumas informações marcadas como Estimado.",
                     })
                   }
                   style={{ justifyContent: "flex-start" }}
@@ -285,7 +285,7 @@ export function Permissao() {
             <CardHead title="Suas proteções" icon="shield" />
             <div className="card__body" style={{ display: "grid", gap: 10 }}>
               {[
-                ["O DiskMind nunca pede sozinho", "Só o Windows concede, e só com você autorizando"],
+                ["O Guilume nunca pede sozinho", "Só o Windows concede, e só com você autorizando"],
                 ["Só leitura", "Nesta versão, nada é alterado com essa permissão"],
                 ["Só o que está na lista", "Nada fora das opções acima acontece"],
                 ["Você vê antes", "A explicação aparece antes da janela do Windows"],
@@ -343,7 +343,7 @@ export function Permissao() {
           onConfirm={() => {
             setConcedidos(Object.fromEntries(PEDIDOS.map((p) => [p.id, false])));
             setShowRevoke(false);
-            toast({ tone: "warn", title: "Acessos removidos", body: "O DiskMind volta ao normal, com menos detalhes." });
+            toast({ tone: "warn", title: "Acessos removidos", body: "O Guilume volta ao normal, com menos detalhes." });
           }}
         />
       )}

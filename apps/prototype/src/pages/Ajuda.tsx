@@ -27,10 +27,10 @@ export function Ajuda() {
     <div className="view">
       <div className="page-head">
         <div className="page-head__text">
-          <p className="eyebrow">Guia</p>
+          <p className="eyebrow">Como usar</p>
           <h1 className="page-title">O que você pode fazer aqui</h1>
           <p className="page-sub">
-            Um passo a passo de cada parte do DiskMind, em linguagem simples. Escolha um assunto à
+            Um passo a passo de cada parte do Guilume, em linguagem simples. Escolha um assunto à
             esquerda — ou comece pelo primeiro, se for a sua primeira vez.
           </p>
         </div>
@@ -43,7 +43,7 @@ export function Ajuda() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="O que você quer fazer?"
-              aria-label="Procurar no guia"
+              aria-label="Procurar nas instruções"
             />
           </div>
         </div>
@@ -192,7 +192,7 @@ export function Ajuda() {
           <Alert tone="info" icon="shield">
             <b>A regra que nunca muda</b>
             <p>
-              O DiskMind só move ou apaga algo depois de mostrar um plano e receber a sua confirmação.
+              O Guilume só move ou apaga algo depois de mostrar um plano e receber a sua confirmação.
               Não existe atalho, nem para quem usa o assistente.
             </p>
           </Alert>

@@ -91,8 +91,8 @@ const DEFAULT_MODE_ACCENT: Record<Mode, string> = {
   escuro: "#e8b93f",
 };
 
-const STORAGE_KEY = "diskmind.appearance.v1";
-const LEGACY_THEME_KEY = "diskmind.theme";
+const STORAGE_KEY = "guilume.appearance.v1";
+const LEGACY_THEME_KEY = "guilume.theme";
 
 interface Stored extends Partial<AppearanceState> {
   accentByMode?: Partial<Record<Mode, string>>;

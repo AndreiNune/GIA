@@ -245,7 +245,7 @@ export function FilePreview() {
           tone="danger"
           icon="trash"
           title="Preparar a limpeza deste arquivo?"
-          subtitle="Nada é apagado agora. O DiskMind monta a lista, e você confirma depois."
+          subtitle="Nada é apagado agora. O Guilume monta a lista, e você confirma depois."
           confirmLabel="Preparar"
           confirmWord="APAGAR"
           onCancel={() => setConfirmDelete(false)}

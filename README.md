@@ -1,9 +1,10 @@
-# DiskMind
+# Guilume
 
-> Nome provisório. Estado: **interface** — o protótipo navegável está pronto;
-> o programa em si ainda não foi implementado.
+> **O guia dos seus arquivos.** Nome provisório (até o registro de marca).
+> Estado: **interface pronta, núcleo em início** — o protótipo navegável está
+> pronto; a Etapa 1 (estrutura, volumes e banco) está começando.
 
-O DiskMind ajuda você a entender e organizar o que está guardado nos seus
+O Guilume ajuda você a entender e organizar o que está guardado nos seus
 discos: mostra o que ocupa espaço, agrupa por assunto, aponta o que
 provavelmente pode sair — sempre explicando o motivo — e só move ou apaga
 depois de mostrar a lista e receber a sua confirmação.
@@ -14,7 +15,7 @@ depois de mostrar a lista e receber a sua confirmação.
 
 ## Primeiros passos
 
-Se você acabou de abrir o DiskMind:
+Se você acabou de abrir o Guilume:
 
 1. **Meus espaços** — confira se seus discos, o pendrive e a nuvem aparecem e
    toque em *Procurar arquivos*.
@@ -52,7 +53,7 @@ Não há tema fixo. Você escolhe:
 * **claro ou escuro** — cada modo guarda a sua própria cor;
 * a cor e o **ícone de cada assunto**.
 
-O DiskMind ajusta sozinho o que for preciso para o texto continuar legível, em
+O Guilume ajusta sozinho o que for preciso para o texto continuar legível, em
 qualquer cor. Detalhes em [`docs/aparencia.md`](docs/aparencia.md).
 
 ## Ver os arquivos antes de decidir
@@ -63,7 +64,7 @@ de música, começo de um código. Ao lado, as informações do arquivo e o moti
 da sugestão. Os botões da prévia nunca agem direto: eles preparam a
 organização para você confirmar.
 
-## Como o DiskMind se protege (e protege você)
+## Como o Guilume se protege (e protege você)
 
 ```
 escolher → preparar → conferir → confirmar → fazer → guardar no histórico
@@ -79,7 +80,7 @@ Sugestões do assistente nunca se confirmam sozinhas.
 | --- | --- |
 | `apps/prototype` | Protótipo navegável da interface (React + Vite) |
 | `crates/dm-theme` | Cores e temas para a interface em Rust (egui), incluindo cor personalizada |
-| `crates/dm-gui` | Janela do DiskMind em Rust (esqueleto da navegação) |
+| `crates/dm-gui` | Janela do Guilume em Rust (esqueleto da navegação) |
 | `docs/git-flow.md` | Como o trabalho é organizado (Git Flow, modelo Atlassian) |
 | `docs/interface.md` | Arquitetura da interface, telas e prévia de arquivos |
 | `docs/aparencia.md` | Cores personalizadas, assuntos e a regra de linguagem |
@@ -117,7 +118,7 @@ cada etapa do documento → branch estão em
 
 ## Sobre o documento de projeto
 
-`DiskMind — Documento de Projeto` v0.1 é a fonte de verdade sobre arquitetura,
+`Guilume — Documento de Projeto` v0.1 é a fonte de verdade sobre arquitetura,
 segurança e etapas. Ele é interno: os termos técnicos de lá (varredura, MFT,
 plano, token, helper) não aparecem na tela do usuário. Onde a implementação
 divergir do plano, o documento é atualizado — e não o contrário.

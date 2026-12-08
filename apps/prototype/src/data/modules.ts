@@ -70,7 +70,7 @@ export const MODULES: ModuleDef[] = [
     id: "permissao",
     label: "Permissão de administrador",
     icon: "shield",
-    summary: "Quando o DiskMind precisa de mais acesso e por quê.",
+    summary: "Quando o Guilume precisa de mais acesso e por quê.",
     available: true,
   },
   {
@@ -82,7 +82,7 @@ export const MODULES: ModuleDef[] = [
   },
   {
     id: "ajuda",
-    label: "Guia",
+    label: "Como usar",
     icon: "help",
     summary: "Passo a passo de cada coisa que você pode fazer.",
     available: true,

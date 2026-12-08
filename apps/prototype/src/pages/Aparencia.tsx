@@ -50,7 +50,7 @@ export function Aparencia() {
       <div className="page-head">
         <div className="page-head__text">
           <p className="eyebrow">Aparência</p>
-          <h1 className="page-title">Deixe o DiskMind com a sua cara</h1>
+          <h1 className="page-title">Deixe o Guilume com a sua cara</h1>
           <p className="page-sub">
             Escolha a cor principal, o tom do fundo, os cantos e o tamanho do texto. As mudanças valem
             só para você e aparecem na hora — nenhum arquivo é tocado.
@@ -172,7 +172,7 @@ export function Aparencia() {
                     />
                   </div>
                   <span className="small muted">
-                    Escolha qualquer cor: o DiskMind ajusta o tom para o texto continuar legível.
+                    Escolha qualquer cor: o Guilume ajusta o tom para o texto continuar legível.
                   </span>
                 </div>
 
@@ -183,7 +183,7 @@ export function Aparencia() {
                       ? "O texto e os botões ficam bem visíveis nas duas áreas."
                       : contraste.value >= 4.5
                         ? "Bom o suficiente para ler com conforto."
-                        : "Essa cor é clarinha para texto. O DiskMind clareia ou escurece um pouco onde precisa."}
+                        : "Essa cor é clarinha para texto. O Guilume clareia ou escurece um pouco onde precisa."}
                   </p>
                 </Alert>
               </div>
@@ -247,7 +247,7 @@ export function Aparencia() {
                       className="tiny"
                       style={{ marginLeft: "auto", color: "var(--text-faint)" }}
                     >
-                      DiskMind
+                      Guilume
                     </span>
                   </div>
                   <div className="preview-mini__body">

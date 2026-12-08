@@ -70,7 +70,7 @@ export function Limpeza() {
           <p className="eyebrow">Limpeza</p>
           <h1 className="page-title">O que provavelmente pode sair</h1>
           <p className="page-sub">
-            Cada sugestão vem com o motivo escrito. O DiskMind não decide por você: ele mostra, você
+            Cada sugestão vem com o motivo escrito. O Guilume não decide por você: ele mostra, você
             confere e confirma.
           </p>
         </div>
@@ -171,7 +171,7 @@ export function Limpeza() {
 
       <div className="grid grid--2">
         <Card>
-          <CardHead title="Como o DiskMind escolhe o que sugerir" icon="sparkles" />
+          <CardHead title="Como o Guilume escolhe o que sugerir" icon="sparkles" />
           <div className="card__body" style={{ display: "grid", gap: 14 }}>
             {[
               { t: "É uma cópia?", d: "Arquivos com o mesmo conteúdo pesam mais na sugestão." },
@@ -198,7 +198,7 @@ export function Limpeza() {
                 "Pastas do sistema e Programas",
                 "A raiz de qualquer disco",
                 "Sua pasta de usuário inteira",
-                "A pasta do próprio DiskMind",
+                "A pasta do próprio Guilume",
                 "Arquivo aberto em outro programa agora",
                 "Arquivo que mudou depois da busca",
               ].map((t) => (

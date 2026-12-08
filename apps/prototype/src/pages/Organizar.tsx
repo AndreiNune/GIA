@@ -68,7 +68,7 @@ export function Organizar() {
           <h1 className="page-title">Ver antes, decidir depois</h1>
           <p className="page-sub">
             Toda mudança no seu computador passa por aqui: você vê a lista, confirma e só então o
-            DiskMind faz. Se mudar de ideia, dá para desfazer.
+            Guilume faz. Se mudar de ideia, dá para desfazer.
           </p>
         </div>
       </div>
@@ -317,7 +317,7 @@ export function Organizar() {
                     { t: "Você preparou a lista", at: plan.createdAt, who: plan.origin === "agente" ? "sugestão do assistente" : "você" },
                     { t: "Você conferiu os arquivos", at: plan.createdAt, who: "você" },
                     plan.confirmedAt ? { t: "Você confirmou", at: plan.confirmedAt, who: "você" } : null,
-                    plan.executedAt ? { t: "DiskMind fez a mudança", at: plan.executedAt, who: "DiskMind" } : null,
+                    plan.executedAt ? { t: "Guilume fez a mudança", at: plan.executedAt, who: "Guilume" } : null,
                     plan.undoneAt ? { t: "Você desfez", at: plan.undoneAt, who: "você" } : null,
                   ]
                     .filter(Boolean)
@@ -359,7 +359,7 @@ export function Organizar() {
           tone="danger"
           icon="check"
           title="Confirmar esta organização?"
-          subtitle="Esta é a sua autorização. Se algo mudar até a hora de fazer, o DiskMind deixa o arquivo de fora."
+          subtitle="Esta é a sua autorização. Se algo mudar até a hora de fazer, o Guilume deixa o arquivo de fora."
           confirmLabel={plan.secondConfirm ? "Continuar" : "Confirmar agora"}
           confirmWord="CONFIRMAR"
           bullets={[
@@ -380,7 +380,7 @@ export function Organizar() {
           tone="danger"
           icon="shield-alert"
           title="Só mais uma confirmação"
-          subtitle={`Esta organização mexe em ${formatBytes(plan.freedOrMoved)} de uma vez. Por isso o DiskMind confere com você mais uma vez.`}
+          subtitle={`Esta organização mexe em ${formatBytes(plan.freedOrMoved)} de uma vez. Por isso o Guilume confere com você mais uma vez.`}
           confirmLabel="Fazer agora"
           confirmWord="CONFIRMAR"
           bullets={[
@@ -398,7 +398,7 @@ export function Organizar() {
           tone="primary"
           icon="undo"
           title="Desfazer esta organização?"
-          subtitle="O DiskMind volta atrás no que for possível e conta o que não deu."
+          subtitle="O Guilume volta atrás no que for possível e conta o que não deu."
           confirmLabel="Desfazer"
           bullets={[
             "Arquivos na Lixeira voltam para o lugar de antes.",

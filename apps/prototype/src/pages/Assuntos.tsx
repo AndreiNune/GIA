@@ -213,7 +213,7 @@ export function Assuntos() {
       <Card>
         <CardHead
           title="O que entra em cada assunto"
-          sub="Suas escolhas vêm primeiro; as sugestões do DiskMind só ajudam"
+          sub="Suas escolhas vêm primeiro; as sugestões do Guilume só ajudam"
           icon="sliders"
           actions={
             <button className="btn btn--sm btn--quiet" onClick={() => setCreating(true)}>
@@ -271,7 +271,7 @@ export function Assuntos() {
                         r.origin === "usuário" ? "badge--primary" : r.origin === "automática" ? "badge--ok" : "badge--warn"
                       }`}
                     >
-                      {r.origin === "usuário" ? "você" : r.origin === "automática" ? "DiskMind" : "sugestão"}
+                      {r.origin === "usuário" ? "você" : r.origin === "automática" ? "Guilume" : "sugestão"}
                     </span>
                   </td>
                   <td className="is-num mono">{formatNumber(r.matches)}</td>

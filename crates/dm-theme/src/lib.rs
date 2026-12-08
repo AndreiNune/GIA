@@ -1,4 +1,4 @@
-//! # dm-theme — tema da GUI do DiskMind
+//! # dm-theme — tema da GUI do Guilume
 //!
 //! Tradução fiel do sistema de design usado no protótipo web
 //! (`apps/prototype/src/theme/tokens.css`). A ideia é simples: **um** conjunto
@@ -234,4 +234,4 @@ impl Theme {
 }
 
 /// Chave usada para guardar a preferência de tema.
-pub const THEME_STORAGE_KEY: &str = "diskmind.theme";
+pub const THEME_STORAGE_KEY: &str = "guilume.theme";

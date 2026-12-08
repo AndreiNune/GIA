@@ -1,4 +1,4 @@
-# Sistema de design do DiskMind
+# Sistema de design do Guilume
 
 Duas versões, um vocabulário — e o usuário pode trocar a cor principal, o tom
 do fundo, os cantos, o tamanho do texto e a cor de cada assunto (ver

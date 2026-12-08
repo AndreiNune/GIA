@@ -105,10 +105,10 @@ const TELAS = [
   ["Assuntos", "Seus arquivos, agrupados"],
   ["Limpeza", "O que provavelmente pode sair"],
   ["Organizar", "Ver antes, decidir depois"],
-  ["Permissão de administrador", "Quando o DiskMind precisa"],
-  ["Aparência", "Deixe o DiskMind com a sua cara"],
-  ["Guia", "O que você pode fazer aqui"],
-  ["Configurações", "Ajustes do DiskMind"],
+  ["Permissão de administrador", "Quando o Guilume precisa"],
+  ["Aparência", "Deixe o Guilume com a sua cara"],
+  ["Como usar", "O que você pode fazer aqui"],
+  ["Configurações", "Ajustes do Guilume"],
 ];
 for (const [nav, marker] of TELAS) {
   if (!click(".nav-item", nav)) failures.push(`menu sem ${nav}`);

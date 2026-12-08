@@ -1,4 +1,4 @@
-# Arquitetura da interface do DiskMind
+# Arquitetura da interface do Guilume
 
 Protótipo navegável em `apps/prototype` e esqueleto em Rust (`crates/dm-theme`,
 `crates/dm-gui`). A interface é **um cliente do daemon** — ela nunca acessa o
@@ -107,7 +107,7 @@ arquivo vai**.
   conteúdo para a rede.
 * **Gerada sob demanda**, na primeira abertura — não atrasa a varredura
   (configurável em Configurações → Prévia de arquivos).
-* **Cache em disco** dentro da pasta do DiskMind; limpar o cache é seguro.
+* **Cache em disco** dentro da pasta do Guilume; limpar o cache é seguro.
 * **Miniaturas nas tabelas** (30 px) e nos cartões da grade, sempre clicáveis.
 * **`Apagar…` e `Mover…` abrem o fluxo de plano**; nunca executam.
 * **Protegido ou em uso → botões desabilitados** com o motivo visível.
@@ -124,7 +124,7 @@ O protótipo usa dois contextos:
 No store:
 
 * `visibleModules` — quais partes aparecem no menu, em
-  `localStorage["diskmind.modules.v1"]`;
+  `localStorage["guilume.modules.v1"]`;
 * `route`, `preview`, `selected`, `plans`, `toasts`, `deferred`;
 * dados de exemplo tipados em `src/data/mock.ts`, com o mesmo formato que a
   API JSON-RPC do daemon deve devolver.

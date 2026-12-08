@@ -1,6 +1,6 @@
 # Guia (na interface) — conteúdo e regra de escrita
 
-O **Guia** é uma tela dentro do DiskMind (`ajuda`) e é o caminho de entrada para
+O **Guia** é uma tela dentro do Guilume (`ajuda`) e é o caminho de entrada para
 quem abre o programa pela primeira vez. Não é documentação técnica: é
 instrução de uso.
 
@@ -12,13 +12,13 @@ Fonte: `apps/prototype/src/data/guide.ts`.
 
 | Tópico | Para quê | Tela de destino |
 | --- | --- | --- |
-| Comece por aqui | três passos para o DiskMind conhecer os arquivos | Meus espaços |
+| Comece por aqui | três passos para o Guilume conhecer os arquivos | Meus espaços |
 | Descobrir o que ocupa espaço | achar as pastas e os arquivos mais pesados | Visão geral |
 | Navegar pelos arquivos | andar pelas pastas e abrir a prévia | Arquivos |
 | Criar um assunto e escolher a cor | agrupar por assunto e personalizar | Assuntos |
 | Ver o que pode sair | entender as sugestões de limpeza | Limpeza |
 | Mover ou apagar com segurança | o fluxo ver → confirmar → fazer → desfazer | Organizar |
-| Quando o DiskMind pede mais acesso | ler o pedido e responder | Permissão |
+| Quando o Guilume pede mais acesso | ler o pedido e responder | Permissão |
 | Mudar as cores da aplicação | cor principal, fundo, cantos, texto, assuntos | Aparência |
 | Deixar a navegação do seu jeito | mostrar só as partes que usa | Configurações |
 | Buscar rápido | Ctrl K e filtros | Arquivos |

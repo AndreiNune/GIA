@@ -55,13 +55,13 @@ interface Store {
   activeCategory: string;
   setActiveCategory: (id: string) => void;
 
-  /** guia: tópico aberto */
+  /** "Como usar": tópico aberto */
   guideTopic: string | null;
   setGuideTopic: (id: string | null) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
-const NAV_KEY = "diskmind.modules.v1";
+const NAV_KEY = "guilume.modules.v1";
 
 function loadModules(): Record<ModuleId, boolean> {
   try {

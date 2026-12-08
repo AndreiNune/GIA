@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 
 /**
- * Conjunto de ícones da interface do DiskMind.
+ * Conjunto de ícones da interface do Guilume.
  * Traço de 1.75px, 24x24, `currentColor` — a mesma grade que os ícones do
  * egui devem seguir (ver crates/dm-theme).
  */

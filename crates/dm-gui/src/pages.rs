@@ -42,7 +42,7 @@ impl Page {
             Self::Descartaveis => "O que provavelmente pode sair",
             Self::Planos => "Ver antes, decidir depois",
             Self::Permissoes => "Admin só quando necessário",
-            Self::Config => "Preferências do DiskMind",
+            Self::Config => "Preferências do Guilume",
             Self::Design => "Tokens das duas versões",
         }
     }
@@ -62,7 +62,7 @@ impl Page {
                 "Extensão, conteúdo, caminho, app dono e pasta predominante. Suas regras vencem as automáticas."
             }
             Self::Descartaveis => {
-                "Toda sugestão traz o motivo. O DiskMind nunca marca nada sozinho."
+                "Toda sugestão traz o motivo. O Guilume nunca marca nada sozinho."
             }
             Self::Planos => {
                 "Criar plano, ver prévia, confirmar com token, executar, registrar. Não há atalho."

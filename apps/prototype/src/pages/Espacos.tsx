@@ -148,7 +148,7 @@ export function Espacos() {
                   <Alert tone="info" icon="lock">
                     <b>Algumas pastas são só para ver.</b>
                     <p>
-                      Pastas do sistema, a raiz do disco e a pasta do próprio DiskMind aparecem na lista,
+                      Pastas do sistema, a raiz do disco e a pasta do próprio Guilume aparecem na lista,
                       mas nunca entram em uma organização.
                     </p>
                   </Alert>
@@ -176,7 +176,7 @@ export function Espacos() {
               },
               {
                 t: "Pastas sem permissão são puladas",
-                d: "Nada quebra: o DiskMind anota e segue em frente.",
+                d: "Nada quebra: o Guilume anota e segue em frente.",
                 icon: "ban" as IconName,
                 tone: "warn" as const,
               },

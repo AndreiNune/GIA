@@ -724,3 +724,60 @@ tentando deduzir.
 E os 9 verdes não provam nada sobre os testes que nunca rodaram nas rodadas
 anteriores: até este momento, 28 testes escritos na etapa nunca haviam
 executado uma linha.
+
+## §11 — A armadilha do `\` no fim da linha
+
+O `cargo test` voltou com um vermelho só:
+
+```
+esperava ao menos 8 comandos
+```
+
+Zero comandos encontrados. O texto do `ajuda` estava todo lá — só que **sem o
+recuo**.
+
+Dentro de um literal de Rust, `\` no fim da linha apaga o newline **e todos os
+espaços do começo da linha seguinte**:
+
+```rust
+"abc\
+   def"   //  ==  "abcdef"
+```
+
+Era por isso que o `AJUDA` original usava `\x20` em cada espaço inicial:
+
+```rust
+"\x20 volumes              lista os discos…\
+ \x20 ler C:               lê o disco…"
+```
+
+Ao alinhar as colunas (§10), eu reescrevi o bloco com espaços literais e
+apaguei todos de uma vez. O diff ficou bonito — `  volumes`, `  ler C:` — e o
+programa passou a imprimir a lista de comandos colada na margem esquerda.
+
+### Por que o teste não pegou na hora
+
+Ele pegou. O problema é que ele dizia `>= 8`, e a sabotagem que eu tinha feito
+transformou 9 comandos em 8 — passou. **Um número mínimo não detecta perda de
+um item.**
+
+Agora o teste exige **9 exatos**, e o `tools/conferir_ajuda.py` interpreta o
+literal do Rust (tratando `\n`, `\x20`, `\"` e a continuação de linha) e roda a
+mesma verificação **sem compilador**. Ele entrou no `verificar.py` como a
+checagem "texto do ajuda":
+
+```
+FALHOU texto do ajuda: 1
+    ajuda: esperava 9 comandos, achei 8 (literal perdeu o recuo?)
+```
+
+### A lição
+
+Foi o segundo erro causado pela mesma classe: **string multilinha em Rust tem
+regras próprias**, e nenhuma ferramenta que eu tinha as conhecia. O
+`verificar.py` checava sintaxe (a string era sintaticamente válida), checava
+escape de barras (§8, outro tropeço), e mesmo assim o conteúdo saiu errado.
+
+Uma string que parece certa no fonte e outra coisa no binário precisa de
+execução, não de leitura. Sem `cargo test`, eu teria commitado a ajuda
+quebrada e só descobriria quando alguém digitasse `guilume ajuda`.

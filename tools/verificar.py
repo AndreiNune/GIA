@@ -18,6 +18,7 @@ Uso: python3 tools/verificar.py
 
 import glob
 import re
+import os
 import sys
 
 # A checagem precisa da arvore sintatica do Rust. Sem ela, o script para e diz
@@ -760,6 +761,52 @@ def verificar_self_mutavel():
     return problemas
 
 
+def verificar_ajuda():
+    """O texto do `ajuda` como o Rust o enxerga: 9 comandos, coluna 24.
+
+    A armadilha: dentro de literal de Rust, `\` no fim da linha apaga o
+    newline **e os espacos do inicio da linha seguinte**. Um `AJUDA` escrito
+    com espacos literais perde o recuo inteiro, as linhas comecam na coluna 0,
+    e o teste `starts_with("  ")` nao acha comando nenhum.
+
+    Foi erro real, custou uma rodada: `cargo test` respondeu "esperava ao menos
+    8 comandos". Este checador interpreta o literal e roda as mesmas
+    verificacoes aqui, sem compilador.
+    """
+    import importlib.util
+
+    caminho_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conferir_ajuda.py")
+    if not os.path.exists(caminho_script):
+        return []
+    spec = importlib.util.spec_from_file_location("conferir_ajuda", caminho_script)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+
+    texto = modulo.valor_do_ajuda()
+    problemas = []
+
+    comandos = [
+        l
+        for l in texto.split("\n")
+        if l.startswith("  ")
+        and l.strip()
+        and l.strip()[0].isalpha()
+        and "acrescente" not in l
+    ]
+    if len(comandos) != 9:
+        problemas.append(
+            f"ajuda: esperava 9 comandos, achei {len(comandos)}"
+            f" (literal perdeu o recuo?)"
+        )
+        return problemas
+
+    colunas = {l.rfind("  ") + 2 for l in comandos}
+    if colunas != {24}:
+        problemas.append(f"ajuda: descricoes nas colunas {sorted(colunas)}, esperado 24")
+
+    return problemas
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -771,6 +818,7 @@ def main():
         ("nomes duplicados", verificar_duplicados()),
         ("struct incompleto", verificar_struct_incompleto()),
         ("self mutavel", verificar_self_mutavel()),
+        ("texto do ajuda", verificar_ajuda()),
     ]
     total = 0
     for nome, problemas in grupos:

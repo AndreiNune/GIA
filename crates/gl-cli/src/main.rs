@@ -83,16 +83,16 @@ const AJUDA: &str = "Guilume — o guia dos seus arquivos\n\
          Uso: guilume <comando>\n\
          \n\
          Comandos:\n\
-           volumes               lista os discos e pendrives conectados\n\
-           ler C:                lê o disco e guarda o inventário\n\
-           maiores C: [n]        os n maiores arquivos do disco (20 por padrão)\n\
-                                 acrescente \"tudo\" para incluir pastas do sistema\n\
-           pastas C: [n]         as n pastas que mais ocupam espaço\n\
-           buscar <texto>        procura arquivos pelo nome\n\
-           assuntos              lista os assuntos criados\n\
-           retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
-           diagnosticar          onde ficam os dados e o estado do banco\n\
-           ajuda                 mostra esta mensagem\n\
+         \x20\x20volumes               lista os discos e pendrives conectados\n\
+         \x20\x20ler C:                lê o disco e guarda o inventário\n\
+         \x20\x20maiores C: [n]        os n maiores arquivos do disco (20 por padrão)\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20acrescente \"tudo\" para incluir pastas do sistema\n\
+         \x20\x20pastas C: [n]         as n pastas que mais ocupam espaço\n\
+         \x20\x20buscar <texto>        procura arquivos pelo nome\n\
+         \x20\x20assuntos              lista os assuntos criados\n\
+         \x20\x20retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
+         \x20\x20diagnosticar          onde ficam os dados e o estado do banco\n\
+         \x20\x20ajuda                 mostra esta mensagem\n\
          \n\
          A interface gráfica abre pelo atalho do Guilume no menu Iniciar.";
 

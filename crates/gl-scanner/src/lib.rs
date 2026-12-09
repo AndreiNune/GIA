@@ -300,7 +300,7 @@ impl Leitura {
                         // Guarda o caminho: a medição acontece **depois** da
                         // varredura. Medir aqui dentro congelaria a barra de
                         // progresso enquanto `C:\Windows` é percorrido.
-                        barradas.push((e.path().to_path_buf(), motivo));
+                        barradas.borrow_mut().push((e.path().to_path_buf(), motivo));
                         false
                     }
                 }
@@ -366,11 +366,17 @@ impl Leitura {
         // 2. o resumo da varredura já está pronto, então a mensagem do que
         //    está sendo medido pode ser honesta ("medindo o que ficou de
         //    fora"), em vez de reaproveitar o texto do andamento.
-        for (caminho, motivo) in barradas.borrow().iter() {
+        //
+        // `into_inner` leva a lista embora. O `caminhante` já foi consumido
+        // pelo `for` acima, então o empréstimo que o `filter_entry` fazia da
+        // `RefCell` terminou junto — e daqui para a frente ninguém segura
+        // empréstimo nenhum enquanto a medição roda.
+        let barradas = barradas.into_inner();
+        for (caminho, motivo) in barradas {
             progresso.medindo = caminho.display().to_string();
             ao_progredir(&progresso);
-            if let Some(bytes) = medir_pasta(caminho, |_| {}) {
-                puladas.mais_bytes(*motivo, bytes);
+            if let Some(bytes) = medir_pasta(&caminho, |_| {}) {
+                puladas.mais_bytes(motivo, bytes);
             }
         }
         progresso.medindo.clear();
@@ -649,8 +655,10 @@ mod tests {
         let pasta = dir.path().join("enorme");
         fs::create_dir(&pasta).unwrap();
 
-        // Um único arquivo esparso acima do limite: cria rápido, ocupa o
-        // tamanho pedido sem escrever os bytes.
+        // Um arquivo esparso acima do limite: `set_len` não escreve os bytes,
+        // só declara o tamanho, então o teste roda em milissegundos em vez de
+        // gravar 40 GB. `metadata().len()` devolve o tamanho declarado, que é
+        // o que `medir_pasta` lê.
         let arquivo = pasta.join("gigante.bin");
         let f = fs::File::create(&arquivo).unwrap();
         f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();

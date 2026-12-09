@@ -542,6 +542,113 @@ def verificar_duplicados():
     return problemas
 
 
+def verificar_struct_incompleto():
+    """`Struct { .. }` que esquece um campo e nao usa `..Default::default()`.
+
+    Foi um erro real: `Progresso` ganhou o campo `medindo` e um teste antigo
+    continuou listando os campos de antes. O `rustc` responde E0063, e nem
+    `tsc` nem as outras checagens daqui veem isso — e o custo e' uma rodada
+    inteira de compilacao no Windows do usuario.
+
+    A regra: dentro de um `struct_expression`, se o nome do struct e' conhecido
+    e nao ha `..` (update syntax), os campos citados tem de cobrir todos os
+    campos do struct. Struct com `#[derive(Default)]` pode ser citado com
+    `..Default::default()`, que e' aceito.
+
+    Fica de fora de proposito: struct de outro crate (aqui so olhamos os do
+    proprio arquivo) e struct com campo privado/opaco.
+    """
+    problemas = []
+    for caminho in arquivos():
+        src = open(caminho, "rb").read()
+        arvore = PARSER.parse(src).root_node
+
+        # nome -> (campos, tem_default)
+        structs = {}
+        def coletar(no):
+            for filho in no.children:
+                if filho.type == "struct_item":
+                    nome_no = filho.child_by_field_name("name")
+                    corpo = filho.child_by_field_name("body")
+                    if nome_no is None or corpo is None:
+                        continue
+                    if corpo.type != "field_declaration_list":
+                        continue
+                    campos = []
+                    for campo in corpo.children:
+                        if campo.type == "field_declaration":
+                            nome_campo = campo.child_by_field_name("name")
+                            if nome_campo is not None:
+                                campos.append(nome_campo.text.decode())
+                    texto = filho.text.decode()
+                    tem_default = "Default" in texto
+                    # `#[derive(..., Default)]` ou `impl Default`
+                    if not tem_default:
+                        trecho = src[: filho.start_byte].decode("utf-8", "replace")
+                        ultimas = trecho.rsplit("\n", 3)[-3:]
+                        tem_default = any("Default" in l for l in ultimas)
+                    structs[nome_no.text.decode()] = (set(campos), tem_default)
+                coletar(filho)
+        coletar(arvore)
+
+        # `impl Default for X` tambem conta
+        for filho in arvore.children:
+            if filho.type == "impl_item":
+                texto = filho.text.decode()
+                if "Default" in texto.split("{")[0]:
+                    tipo = filho.child_by_field_name("type")
+                    if tipo is not None and tipo.text.decode() in structs:
+                        campos, _ = structs[tipo.text.decode()]
+                        structs[tipo.text.decode()] = (campos, True)
+
+        if not structs:
+            continue
+
+        def conferir(no):
+            if no.type == "struct_expression":
+                nome_no = no.child_by_field_name("name")
+                corpo = no.child_by_field_name("body")
+                if corpo is not None and corpo.type == "field_initializer_list":
+                    pass
+                if nome_no is not None and corpo is not None:
+                    nome = nome_no.text.decode()
+                    if nome in structs:
+                        campos_do_struct, tem_default = structs[nome]
+                        citados = set()
+                        tem_update = False
+                        for item in corpo.children:
+                            if item.type == "field_initializer":
+                                # O nome vem como primeiro `field_identifier`
+                                # filho, nao por `field_by_field_name`.
+                                for parte in item.children:
+                                    if parte.type == "field_identifier":
+                                        citados.add(parte.text.decode())
+                                        break
+                            elif item.type == "shorthand_field_initializer":
+                                # `PastaNaArvore { caminho, bytes, .. }`:
+                                # o campo aparece sozinho, sem `nome: valor`.
+                                for parte in item.children:
+                                    if parte.type == "identifier":
+                                        citados.add(parte.text.decode())
+                                        break
+                            elif item.type == "base_field_initializer":
+                                tem_update = True
+                        faltando = campos_do_struct - citados
+                        if faltando and not (tem_update and tem_default):
+                            linha = (
+                                src[: no.start_byte].decode("utf-8", "replace").count("\n") + 1
+                            )
+                            problemas.append(
+                                f"{caminho}:{linha}: `{nome}` sem os campos "
+                                f"{sorted(faltando)} (use `..Default::default()`)"
+                            )
+            for filho in no.children:
+                conferir(filho)
+
+        conferir(arvore)
+    return problemas
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -551,6 +658,7 @@ def main():
         ("ordem de declaracao", verificar_ordem_declaracao()),
         ("match exaustivo", verificar_match_exaustivo()),
         ("nomes duplicados", verificar_duplicados()),
+        ("struct incompleto", verificar_struct_incompleto()),
     ]
     total = 0
     for nome, problemas in grupos:

@@ -143,6 +143,7 @@ mod tests {
             bytes: 68_400_000_000,
             ignorados: 3,
             pasta_atual: r"C:\Users\Ana\Vídeos".into(),
+            ..Default::default()
         };
         let texto = p.resumo();
         assert!(texto.contains("412.847 arquivos"));

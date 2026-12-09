@@ -252,6 +252,28 @@ fn assuntos() -> Result<()> {
     Ok(())
 }
 
+/// A conta que fecha o disco: quanto está usado e quanto disso o Guilume sabe
+/// explicar.
+///
+/// Fica aqui, separada da impressão, por dois motivos: dá para testar sem
+/// Windows e sem banco, e obriga a nomear o que é cada número. A versão que eu
+/// escrevi à mão no meio do `ler` errou por 265 GB porque misturou "usado" com
+/// "total".
+struct ContaDoDisco {
+    /// `total − livre`. É o que o disco tem ocupado, incluindo o que não é
+    /// arquivo (MFT, metadados).
+    usado: u64,
+    /// Índice + o que ficou fora da leitura mas foi medido.
+    explicado: u64,
+}
+
+fn conta_do_disco(total: u64, livre: u64, indexado: u64, barrado: u64) -> ContaDoDisco {
+    ContaDoDisco {
+        usado: total.saturating_sub(livre),
+        explicado: indexado.saturating_add(barrado),
+    }
+}
+
 fn ler(letra: &str) -> Result<()> {
     if letra.is_empty() {
         println!("Diga qual disco ler. Exemplo: guilume ler C:");
@@ -350,6 +372,63 @@ fn ler(letra: &str) -> Result<()> {
         }
         if !grandes.is_empty() {
             println!("               — e é aí que está a maior parte do espaço");
+        }
+    }
+
+    // A conta que fecha o disco.
+    //
+    // "667,2 GB lidos" e "28 GB fora da leitura" não respondem a pergunta
+    // óbvia: o disco tem quanto? No B: real eu tentei fechar a conta à mão e
+    // errei por 265 GB — chamei 1 TB de 1024 GB quando o Windows reporta 1000,
+    // e tratei "usado" como se o livre já estivesse descontado. O número
+    // absurdo passou uma tarde inteira como "espaço sem explicação".
+    //
+    // A conta certa: usado = total − livre. Indexado + barrado + resto = usado.
+    // Se `resto` é uma fração pequena, está tudo explicado. Se é grande, o
+    // Guilume está deixando espaço sem medir — e é isso que a linha diz.
+    if let Some(disco) = db.volume_por_letra(&resultado.letra)? {
+        if disco.total > 0 {
+            let barrado: u64 = pulados.iter().map(|(_, b)| b).sum();
+            let conta = conta_do_disco(
+                disco.total,
+                disco.livre,
+                resultado.resultado.bytes,
+                barrado,
+            );
+            let usado = conta.usado;
+            let explicado = conta.explicado;
+            println!("\n  A conta do disco:");
+            println!("    {:>10}  usado de {}", format_size(usado), format_size(disco.total));
+            println!("    {:>10}  está no índice", format_size(resultado.resultado.bytes));
+            println!("    {:>10}  ficou fora da leitura, medido", format_size(barrado));
+
+            if usado > explicado {
+                let resto = usado - explicado;
+                let porcento = resto as f64 * 100.0 / usado as f64;
+                println!(
+                    "    {:>10}  sem explicação ({porcento:.1}% do usado)",
+                    format_size(resto)
+                );
+                // Só vale comentar quando o buraco é grande. Abaixo de 2% são
+                // clusters, MFT e arredondamento: acusar isso como defeito
+                // faria o usuário caçar um problema que não existe.
+                if porcento > 2.0 {
+                    println!(
+                        "               mais que 2%: alguma pasta ficou grande demais para medir"
+                    );
+                    if !resultado.resultado.grandes_sem_medida.is_empty() {
+                        println!("               (é o caso: veja as pastas sem medida acima)");
+                    }
+                }
+            } else if explicado > usado {
+                // Comprime/sparse: a soma dos tamanhos lógicos passa do espaço
+                // ocupado. Não é erro, mas sem esta linha o `resto` negativo
+                // viraria zero silencioso.
+                println!(
+                    "    {:>10}  a mais que o usado (arquivos comprimidos ou esparsos)",
+                    format_size(explicado - usado)
+                );
+            }
         }
     }
 
@@ -1457,6 +1536,59 @@ mod testes {
         // A soma da raiz tem de ser o total de todas as pastas.
         assert_eq!(raiz.total, 10 * 201 * 10, "soma da raiz errada");
         assert_eq!(raiz.arquivos, 10 * 201);
+    }
+
+    #[test]
+    fn conta_do_disco_com_os_numeros_reais_do_b() {
+        // Valores medidos no B: real: 1 TB decimal (o Windows reporta assim),
+        // 295,3 GB livres, 667,2 GB indexados, 28 GB medidos fora da leitura.
+        // A conta à mão que eu tinha feito dizia "265 GB sem explicação".
+        let conta = conta_do_disco(
+            1_000_204_886_016,
+            295_300_000_000,
+            667_200_000_000,
+            28_000_000_000,
+        );
+
+        // 704,9 GB usados, não 960: "usado" já é `total − livre`.
+        assert_eq!(conta.usado, 704_904_886_016);
+        assert_eq!(conta.explicado, 695_200_000_000);
+
+        // Sobram 9,7 GB, que é 1,4% — clusters, MFT e arredondamento. Não é
+        // espaço perdido e não deve ser anunciado como tal.
+        let resto = conta.usado - conta.explicado;
+        assert_eq!(resto, 9_704_886_016);
+        let porcento = resto as f64 * 100.0 / conta.usado as f64;
+        assert!(porcento < 1.5, "1,4% esperado, veio {porcento:.1}%");
+    }
+
+    #[test]
+    fn conta_do_disco_nao_estoura_quando_a_soma_passa_do_usado() {
+        // Compressão do NTFS e arquivos esparsos fazem a soma dos tamanhos
+        // lógicos passar do espaço ocupado. Não é erro — mas não pode virar
+        // pânico nem `resto` negativo.
+        let conta = conta_do_disco(100, 40, 80, 30);
+        assert_eq!(conta.usado, 60);
+        assert_eq!(conta.explicado, 110);
+        assert!(
+            conta.explicado > conta.usado,
+            "o caso comprimido precisa ser representável"
+        );
+    }
+
+    #[test]
+    fn conta_do_disco_com_disco_vazio_nao_divide_por_zero() {
+        // `total == 0` acontece quando o volume não foi medido. A divisão do
+        // percentual é feita no `ler`, e lá existe guarda — aqui só garanto que
+        // a conta não estoura.
+        let conta = conta_do_disco(0, 0, 0, 0);
+        assert_eq!(conta.usado, 0);
+        assert_eq!(conta.explicado, 0);
+
+        // E o caso bizarro: `livre > total` (pode acontecer com cota de disco).
+        // Não pode dar pânico por subtração negativa.
+        let cota = conta_do_disco(100, 150, 10, 0);
+        assert_eq!(cota.usado, 0, "saturating_sub protege");
     }
 
     #[test]

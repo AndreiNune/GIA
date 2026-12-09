@@ -1610,3 +1610,60 @@ node_modules, .cargo → "o programa refaz na próxima vez"
 O teste `git_do_projeto_e_cache_de_ferramenta_e_nao_dado_de_programa` assere
 os três: categoria, ausência de "refaz na próxima" para `.git`, e presença de
 "refaz" para `node_modules`.
+
+## §21 — os "265 GB sem explicação" não existiam
+
+Por uma tarde eu tratei o B: como tendo 265 GB desaparecidos. A conta que eu
+fazia era:
+
+```text
+960 GB usados − 667,2 indexados − 28 barrados ≈ 265 GB
+```
+
+**Estava errada em dois pontos, e os dois eram meus:**
+
+1. **1 TB não são 1024 GB.** O Windows reporta tamanho **decimal** (1000 GB);
+   a interface mostra GiB (931), que eu li como 960 e usei como se fosse GB.
+2. **"Usado" já é `total − livre`.** Eu peguei o usado de um lugar e o total de
+   outro e tratei os dois como a mesma coisa.
+
+A conta certa:
+
+```text
+total   1000,0 GB
+livre    295,3 GB
+usado    704,9 GB      ← 1000,0 − 295,3
+
+indexado 667,2 GB
+barrado   28,0 GB
+explicado 695,2 GB     ← 667,2 + 28,0
+
+resto      9,7 GB      ← 1,4% do usado
+```
+
+1,4% num NTFS de 1 TB com 2,26 milhões de arquivos é **normal**: MFT, tamanho de
+cluster arredondado e metadados. Não havia espaço perdido.
+
+### A lição que virou código
+
+O número absurdo sobreviveu porque **eu** fazia a conta de cabeça. Agora o `ler`
+fecha a conta na tela:
+
+```text
+  A conta do disco:
+     704,9 GB  usado de 1000,0 GB
+     667,2 GB  está no índice
+      28,0 GB  ficou fora da leitura, medido
+       9,7 GB  sem explicação (1,4% do usado)
+```
+
+E o aviso "mais que 2%: alguma pasta ficou grande demais para medir" só aparece
+quando o buraco passa de 2% — abaixo disso são clusters e arredondamento, e
+acusar isso mandaria a pessoa caçar um problema que não existe.
+
+Também trata o caso **inverso**: compressão do NTFS e arquivos esparsos fazem a
+soma dos tamanhos lógicos passar do espaço ocupado. Sem essa linha, o resto
+negativo viraria zero em silêncio.
+
+`conta_do_disco` é função pura, testada com os números reais do B: e com os dois
+casos de borda (soma maior que o usado; `livre > total`).

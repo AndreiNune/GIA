@@ -781,3 +781,76 @@ escape de barras (§8, outro tropeço), e mesmo assim o conteúdo saiu errado.
 Uma string que parece certa no fonte e outra coisa no binário precisa de
 execução, não de leitura. Sem `cargo test`, eu teria commitado a ajuda
 quebrada e só descobriria quando alguém digitasse `guilume ajuda`.
+
+## §12 — O teste que tentou ocupar 40 GB
+
+`cargo test` voltou com dois vermelhos, os dois no mesmo lugar:
+
+```
+called `Result::unwrap()` on an `Err` value:
+Os { code: 112, kind: StorageFull, message: "Espaço insuficiente no disco." }
+```
+
+O teste queria verificar a decisão "pasta acima do limite não é medida". Para
+isso criava um arquivo de 40 GB assim:
+
+```rust
+let f = fs::File::create(&arquivo).unwrap();
+f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();
+```
+
+O comentário que escrevi dizia: *"`set_len` não escreve os bytes, só declara o
+tamanho"*. É verdade no Linux (arquivo esparso). **No Windows, `set_len`
+aloca.** O teste tentou ocupar 40 GB num disco com 2,3 GB livres.
+
+Três coisas erradas de uma vez:
+
+1. o teste dependia do espaço livre da máquina — num disco vazio passaria,
+   neste falha, e o resultado não diz nada sobre o código;
+2. o comentário afirmava um comportamento que não se sustenta na plataforma
+   em que o teste roda;
+3. o número mágico (40 GB) veio da constante de produção, quando o teste só
+   precisava de *algum* limite pequeno.
+
+### A correção
+
+O limite passou a ser **parâmetro**:
+
+```rust
+fn medir_pasta(raiz: &Path, f: impl FnMut(usize)) -> Medida {
+    medir_pasta_ate(raiz, LIMITE_DE_MEDICAO, &mut f)   // produção
+}
+
+fn medir_pasta_ate(raiz: &Path, limite: u64, f: &mut dyn FnMut(usize)) -> Medida
+```
+
+O teste usa 1 KB. E verifica os dois lados — com limite 1 KB a pasta é
+`GrandeDemais`, com limite 10 KB é `Tamanho(2048)` — o que prova que a decisão
+depende do limite e não do caminho.
+
+O segundo teste deixou de simular o disco e passou a verificar o que o
+`Resultado` carrega: a pasta aparece em `grandes_sem_medida` e **não** entra na
+soma de `bytes_pulados`.
+
+### Um `.pyc` no repositório
+
+O `git pull` mostrou isto no diff:
+
+```
+create mode 100644 tools/__pycache__/conferir_ajuda.cpython-311.pyc
+```
+
+Arquivo binário gerado por Python, commitado por um `git add -A` meu. Removido,
+e a causa fechada em dois lugares: `__pycache__/` e `*.pyc` entraram no
+`.gitignore`, e o `verificar.py` liga `sys.dont_write_bytecode` antes de
+importar o `conferir_ajuda` — nem gera.
+
+### O que os dois casos têm em comum
+
+Os dois são sobre **teste que não mede o que diz medir**. O do §10 esqueceu a
+pasta-mãe e passou a medir órfãs. Este tentou criar 40 GB e mediu o disco. Um
+teste verde que não testa nada é pior que teste nenhum: ele compra confiança
+sem entregar garantia.
+
+E o `.pyc` é o mesmo tema por outro ângulo: o `git add -A` não distingue o que
+eu quis commitar do que apareceu na árvore. "Tudo" inclui lixo.

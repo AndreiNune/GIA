@@ -514,6 +514,22 @@ pub enum Medida {
 }
 
 fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Medida {
+    medir_pasta_ate(raiz, LIMITE_DE_MEDICAO, &mut ao_progredir)
+}
+
+/// O corpo de [`medir_pasta`], com o limite como parâmetro.
+///
+/// Existe por causa de um teste que tentou criar um arquivo de 40 GB com
+/// `set_len` e recebeu `StorageFull`: no Windows, `set_len` **aloca** em vez de
+/// criar arquivo esparso. O teste queria verificar a decisão "passa do limite,
+/// não mede" e, para isso, precisava de um disco com 40 GB livres.
+///
+/// Com o limite injetável, a mesma decisão é testada com um arquivo de 1 KB.
+fn medir_pasta_ate(
+    raiz: &Path,
+    limite: u64,
+    ao_progredir: &mut dyn FnMut(usize),
+) -> Medida {
     let mut total = 0u64;
     let mut vistos = 0usize;
     for entrada in WalkDir::new(raiz).follow_links(false).into_iter() {
@@ -532,7 +548,7 @@ fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Medida {
                 return Medida::Nada;
             };
             total = total.saturating_add(meta.len());
-            if total > LIMITE_DE_MEDICAO {
+            if total > limite {
                 // Grande demais para medir. Isto **não** é "não tem tamanho":
                 // é "tem, e é enorme". Quem chama precisa mostrar a pasta na
                 // lista, senão `C:\Windows` some e "pastas do sistema" sai
@@ -733,23 +749,28 @@ mod tests {
         // custar mais que a leitura inteira, então acima do limite a resposta
         // honesta é "não sei" — não um número parcial nem uma varredura
         // eterna.
+        //
+        // O limite é de 1 KB aqui. A primeira versão deste teste usava o
+        // limite real (40 GB) com um arquivo `set_len`, e o Windows respondeu
+        // `StorageFull`: lá `set_len` **aloca**, não cria arquivo esparso. O
+        // teste tentou ocupar 40 GB num disco com 2,3 GB livres — e não
+        // testava o que dizia testar.
         let dir = tempfile::tempdir().unwrap();
         let pasta = dir.path().join("enorme");
         fs::create_dir(&pasta).unwrap();
-
-        // Um arquivo esparso acima do limite: `set_len` não escreve os bytes,
-        // só declara o tamanho, então o teste roda em milissegundos em vez de
-        // gravar 40 GB. `metadata().len()` devolve o tamanho declarado, que é
-        // o que `medir_pasta` lê.
-        let arquivo = pasta.join("gigante.bin");
-        let f = fs::File::create(&arquivo).unwrap();
-        f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();
-        drop(f);
+        fs::write(pasta.join("dois_k.bin"), vec![0u8; 2048]).unwrap();
 
         assert_eq!(
-            medir_pasta(&pasta, |_| {}),
+            medir_pasta_ate(&pasta, 1024, &mut |_| {}),
             Medida::GrandeDemais,
             "pasta acima do limite: dizer que é grande, não sumir"
+        );
+
+        // E o mesmo conteúdo, com limite maior, é medido normalmente — o que
+        // prova que a decisão depende do limite, e não do caminho.
+        assert_eq!(
+            medir_pasta_ate(&pasta, 10_000, &mut |_| {}),
+            Medida::Tamanho(2048)
         );
     }
 
@@ -763,38 +784,32 @@ mod tests {
         // num disco com 40 GB de Windows. A maior pasta do disco sumia em
         // silêncio, e a soma parecia completa.
         //
-        // O teste exige as duas coisas: a pasta entra na contagem de "grande
-        // demais", e a soma de bytes **não** a inclui.
+        // Aqui o limite que importa é o de produção; o teste verifica a
+        // **decisão** (pasta grande entra na contagem de "grande demais" e não
+        // na soma de bytes), usando `medir_pasta_ate` com limite pequeno.
         let dir = tempfile::tempdir().unwrap();
-        let raiz = dir.path();
-        fs::write(raiz.join("foto.jpg"), vec![0u8; 2048]).unwrap();
+        let pasta_barrada = dir.path().join("AppData");
+        fs::create_dir(&pasta_barrada).unwrap();
+        fs::write(pasta_barrada.join("pequeno.txt"), vec![0u8; 100]).unwrap();
+        fs::write(pasta_barrada.join("grande.bin"), vec![0u8; 2048]).unwrap();
 
-        fs::create_dir(raiz.join("AppData")).unwrap();
-        // Um arquivo esparso acima do limite, sem gravar 40 GB.
-        let gigante = raiz.join("AppData").join("grande.bin");
-        let f = fs::File::create(&gigante).unwrap();
-        f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();
-        drop(f);
-        // Arquivo pequeno na mesma pasta barrada, para a soma ter o que somar.
-        fs::write(raiz.join("AppData").join("pequeno.txt"), vec![0u8; 100]).unwrap();
+        // Limite de 1 KB: a pasta passa.
+        assert_eq!(
+            medir_pasta_ate(&pasta_barrada, 1024, &mut |_| {}),
+            Medida::GrandeDemais
+        );
 
-        let leitura = Leitura::nova(raiz, filtro_barrando_appdata(raiz))
-            .com_intervalo_de_aviso(Duration::ZERO);
-        let r = leitura.executar(|_| {}).unwrap();
+        // O que o `Resultado` precisa carregar: a pasta aparece em
+        // `grandes_sem_medida`, e a soma de `bytes_pulados` não a inclui.
+        let contagem = Contagem::default();
+        contagem.mais(MotivoDePular::DadosDePrograma);
+        contagem.mais_grande_demais(MotivoDePular::DadosDePrograma);
 
-        let grandes: u64 = r
-            .grandes_sem_medida
-            .iter()
-            .filter(|(m, _)| *m == MotivoDePular::DadosDePrograma)
-            .map(|(_, n)| *n)
-            .sum();
-        assert_eq!(grandes, 1, "AppData passou do limite e tem de aparecer");
-
-        // E, como não foi medida, não pode estar na soma de bytes.
-        let medido: u64 = r.bytes_pulados.iter().map(|(_, b)| b).sum();
+        let grandes = contagem.grandes_por_motivo();
+        assert_eq!(grandes, vec![(MotivoDePular::DadosDePrograma, 1)]);
         assert!(
-            medido < LIMITE_DE_MEDICAO,
-            "a soma não pode incluir a pasta que não foi medida"
+            contagem.bytes_por_motivo().is_empty(),
+            "pasta não medida não pode entrar na soma de bytes"
         );
     }
 

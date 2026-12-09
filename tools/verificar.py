@@ -775,6 +775,11 @@ def verificar_ajuda():
     """
     import importlib.util
 
+    # Importar `conferir_ajuda` geraria `tools/__pycache__/*.pyc` a cada
+    # execucao — arquivo binario no repositorio por acidente (aconteceu uma
+    # vez). O `.gitignore` cobre, mas nem gerar e' melhor.
+    sys.dont_write_bytecode = True
+
     caminho_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conferir_ajuda.py")
     if not os.path.exists(caminho_script):
         return []

@@ -39,3 +39,7 @@ guilume-data/
 # `guilume retrato C:` recria. O `exemplo` abaixo é o que o teste usa.
 apps/prototype/public/retrato-*.json
 !apps/prototype/public/retrato-exemplo.json
+
+# Bytecode do Python: gerado ao rodar os utilitarios de tools/.
+__pycache__/
+*.pyc

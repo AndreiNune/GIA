@@ -641,6 +641,24 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
     let mostrados: std::collections::HashSet<String> =
         lista.iter().map(|(c, _, _)| c.clone()).collect();
 
+    // O total das pastas de primeiro nível tem de bater com o índice. Se não
+    // bate, a lista está incompleta — e a pessoa precisa saber disso antes de
+    // decidir o que apagar com base nela.
+    //
+    // Mesma lição do §21: eu tinha os dois números e não os confrontava.
+    // `pasta_acima(r"B:\Downloads")` devolve `None` (a barra está no índice 2,
+    // e a função recusa posição ≤ 2 para não devolver `B:` como se fosse
+    // pasta). Filtrar por `pasta_acima(..) == Some("B:")` daria **zero sempre**
+    // — e o `if total_da_raiz > 0` abaixo esconderia o erro por completo.
+    //
+    // Pastas de primeiro nível são as que têm exatamente uma barra, o que é a
+    // mesma definição que `montar_arvore` usa para pendurar na raiz.
+    let total_da_raiz: u64 = somas
+        .iter()
+        .filter(|(caminho, _)| caminho.matches('\\').count() == 1)
+        .map(|(_, (bytes, _))| *bytes)
+        .sum();
+
     println!("Pastas que mais ocupam espaço em {letra}\n");
     for (i, (caminho, bytes, arquivos)) in lista.iter().enumerate() {
         let profundidade = recuo_no_mostrado(caminho, &mostrados);
@@ -680,6 +698,14 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
             }
         }
         println!();
+    }
+
+    if total_da_raiz > 0 {
+        println!(
+            "  {:>9}  é o que as pastas de {letra} somam (o disco inteiro)",
+            format_size(total_da_raiz)
+        );
+        println!("             as {quantas} acima são as maiores; o resto está nas menores");
     }
     Ok(())
 }
@@ -1564,6 +1590,28 @@ mod testes {
         // A soma da raiz tem de ser o total de todas as pastas.
         assert_eq!(raiz.total, 10 * 201 * 10, "soma da raiz errada");
         assert_eq!(raiz.arquivos, 10 * 201);
+    }
+
+    #[test]
+    fn pasta_de_primeiro_nivel_tem_uma_barra_so() {
+        // `pasta_acima(r"B:\Downloads")` devolve `None`, porque a função recusa
+        // posição ≤ 2 para não devolver `B:` como se fosse pasta. Filtrar as
+        // pastas da raiz por `pasta_acima(..) == Some("B:")` daria **zero
+        // sempre**, e o `if total > 0` esconderia o erro.
+        assert_eq!(pasta_acima(r"B:\Downloads"), None);
+        assert_eq!(pasta_acima(r"B:\SteamLibrary\steamapps").as_deref(), Some(r"B:\SteamLibrary"));
+
+        // O critério que funciona: uma barra só.
+        for raiz in [r"B:\Downloads", r"B:\Projetos", r"B:\Arquivos"] {
+            assert_eq!(raiz.matches('\\').count(), 1, "{raiz} deveria ser de 1º nível");
+        }
+        for funda in [
+            r"B:\SteamLibrary\steamapps",
+            r"B:\GAMEPASS\Warhammer 40,000- Darktide",
+            r"B:\SteamLibrary\steamapps\common\Warframe\Cache.Windows",
+        ] {
+            assert!(funda.matches('\\').count() > 1, "{funda} não é de 1º nível");
+        }
     }
 
     #[test]

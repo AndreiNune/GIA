@@ -184,6 +184,16 @@ fn diagnosticar() -> Result<()> {
                 );
             }
 
+            // Abrir o banco não prova que ele aceita gravação — e a leitura
+            // do disco falha exatamente na **primeira gravação**. Antes isto
+            // só era descoberto rodando `ler`, e a mensagem de erro engolia a
+            // causa. Aqui a gravação é testada de propósito, com uma marca que
+            // não mexe em dado nenhum.
+            match db.testar_gravacao() {
+                Ok(()) => println!("  Gravação      ok"),
+                Err(e) => println!("  Gravação      FALHOU: {e}"),
+            }
+
             let compactado = db.compactar()?;
             if compactado > 0 {
                 println!("  Compactado    {} liberados agora", format_size(compactado));

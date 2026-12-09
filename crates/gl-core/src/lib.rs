@@ -98,7 +98,23 @@ impl Error {
             Self::NoPermission(path) => {
                 format!("O Guilume não conseguiu abrir {path}. Talvez seja preciso permissão de administrador.")
             }
-            Self::Storage(_) => "O arquivo de dados do Guilume não abriu. Tente de novo em alguns segundos.".into(),
+            // A causa técnica **não** é descartada aqui.
+            //
+            // Antes esta linha devolvia só "O arquivo de dados do Guilume não
+            // abriu. Tente de novo em alguns segundos." — e engolia o texto do
+            // rusqlite, que diz exatamente o que houve ("disk I/O error",
+            // "database is locked", código estendido). Aconteceu de verdade:
+            // `guilume ler B:` falhou na primeira gravação e a mensagem não
+            // permitiu saber por quê. Custou uma rodada inteira de diagnóstico.
+            //
+            // E o conselho estava errado: "tente de novo" não resolve disco
+            // cheio, nem arquivo somente-leitura, nem WAL órfão.
+            Self::Storage(causa) if causa.trim().is_empty() => {
+                String::from("Não foi possível usar o arquivo de dados do Guilume.")
+            }
+            Self::Storage(causa) => format!(
+                "Não foi possível usar o arquivo de dados do Guilume.\n  Detalhe: {causa}"
+            ),
             Self::Other(msg) => msg.clone(),
         }
     }
@@ -144,6 +160,46 @@ mod testes_de_contrato {
         assert!(msg.contains("pasta protegida"));
         assert!(!msg.contains("Path"));
         assert!(!msg.to_lowercase().contains("erro 0x"));
+    }
+
+    #[test]
+    fn erro_de_banco_mostra_a_causa_e_nao_so_uma_frase() {
+        // Defeito real, custou uma rodada: `guilume ler B:` falhou na
+        // primeira gravação e a mensagem foi
+        //
+        //   "O arquivo de dados do Guilume não abriu. Tente de novo em
+        //    alguns segundos."
+        //
+        // O texto do rusqlite já vinha dentro de `Error::Storage`, e o
+        // `user_message` o descartava com `Self::Storage(_)`. Sem a causa, não
+        // havia como saber se era disco cheio, arquivo travado ou WAL órfão —
+        // e o conselho ("tente de novo") não resolve nenhum dos três.
+        //
+        // A regra: o que o sistema disse tem de chegar a quem lê a tela.
+        let e = Error::Storage(String::from("disk I/O error (code 522)"));
+        let msg = e.user_message();
+
+        assert!(
+            msg.contains("disk I/O error"),
+            "a causa do sistema tem de aparecer; veio: {msg}"
+        );
+        assert!(
+            msg.contains("522"),
+            "o código estendido também: é ele que distingue os casos; veio: {msg}"
+        );
+        // E continua legível para quem não é técnico.
+        assert!(msg.contains("arquivo de dados"), "veio: {msg}");
+    }
+
+    #[test]
+    fn erro_de_banco_vazio_nao_imprime_detalhe_vazio() {
+        // Cinto de segurança: se a causa vier vazia (erro fabricado em outro
+        // lugar), a mensagem não pode terminar em "Detalhe: " pendurado.
+        let msg = Error::Storage(String::new()).user_message();
+        assert!(
+            !msg.trim_end().ends_with("Detalhe:"),
+            "detalhe vazio não pode aparecer; veio: {msg:?}"
+        );
     }
 
     #[test]

@@ -259,9 +259,127 @@ fn erro_banco(e: rusqlite::Error) -> gl_core::Error {
     gl_core::Error::Storage(e.to_string())
 }
 
+/// Executa uma transação vazia: prova que o banco aceita **gravação**, não só
+/// leitura.
+///
+/// A leitura de disco falha na primeira gravação, não ao abrir. Sem este
+/// teste, `diagnosticar` dizia "Banco existente, 3,5 MB" e o `ler` morria
+/// depois — com a causa escondida pela mensagem de erro.
+///
+/// Devolve a causa crua (texto do SQLite) em vez de `Error`: quem chama é o
+/// diagnóstico, e aí o texto técnico é exatamente o que se quer ler.
+pub fn testar_gravacao(&self) -> Result<(), String> {
+    // `TEMP` de propósito não serviria: tabela temporária vive em memória ou
+    // num arquivo temporário, e passaria mesmo com o banco em disco cheio ou
+    // somente-leitura. Tem de ser uma escrita no arquivo de verdade.
+    //
+    // E tem de ser **desfeita**: um teste de diagnóstico não pode deixar
+    // resíduo no banco de quem está usando o programa.
+    let tx = self
+        .conn()
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS _guilume_teste_gravacao (a INTEGER);
+         INSERT INTO _guilume_teste_gravacao (a) VALUES (1);",
+    )
+    .map_err(|e| e.to_string())?;
+    tx.rollback().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn testar_gravacao_escreve_e_desfaz() {
+        // O diagnóstico precisa detectar exatamente a falha que o `ler`
+        // encontra: banco que abre para leitura e não aceita gravação.
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join("guilume.db");
+        let db = Db::abrir_em(&caminho).unwrap();
+
+        assert!(db.testar_gravacao().is_ok(), "banco novo tem de aceitar gravação");
+
+        // E não pode deixar resíduo.
+        let sobrou: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name = '_guilume_teste_gravacao'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(sobrou, 0, "o rollback tinha de apagar a tabela de teste");
+
+        // Segunda chamada funciona igual (não quebra por já ter rodado).
+        assert!(db.testar_gravacao().is_ok(), "pode rodar mais de uma vez");
+    }
+
+    #[test]
+    fn testar_gravacao_em_banco_somente_leitura_falha() {
+        // O caso que motivou o diagnóstico: o arquivo abre, a leitura
+        // funciona, e a gravação não.
+        //
+        // No Windows `set_readonly` no arquivo é o caminho real. Em Linux o
+        // bit de dono não barra o root, então o teste confere o que der.
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join("guilume.db");
+        {
+            let db = Db::abrir_em(&caminho).unwrap();
+            assert!(db.testar_gravacao().is_ok());
+        }
+
+        // `set_readonly` está depreciado desde o Rust 1.77 e dispara aviso.
+        // `PermissionsExt` é a forma atual e funciona nos dois sistemas:
+        // máscara 0o444 = todo mundo lê, ninguém escreve.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            let mut permissoes = std::fs::metadata(&caminho).unwrap().permissions();
+            permissoes.set_readonly(true);
+            // Se o Windows recusar (arquivo ainda mapeado), o teste não pode
+            // falhar por isso: ele mede a gravação, não a permissão.
+            if std::fs::set_permissions(&caminho, permissoes).is_err() {
+                return;
+            }
+        }
+
+        // Abrir de novo: a leitura ainda funciona.
+        match Db::abrir_em(&caminho) {
+            Ok(db) => {
+                // Se o sistema deixar abrir, a gravação tem de acusar.
+                assert!(
+                    db.testar_gravacao().is_err(),
+                    "gravação em arquivo somente-leitura tinha de falhar"
+                );
+            }
+            Err(_) => {
+                // Abrir já falhou — também é resposta válida, e o importante é
+                // que `diagnosticar` mostre a causa em vez de engoli-la.
+            }
+        }
+
+        // Devolve a permissão para o `TempDir` conseguir apagar.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644));
+        }
+        #[cfg(windows)]
+        {
+            if let Ok(meta) = std::fs::metadata(&caminho) {
+                let mut permissoes = meta.permissions();
+                permissoes.set_readonly(false);
+                let _ = std::fs::set_permissions(&caminho, permissoes);
+            }
+        }
+    }
 
     #[test]
     fn abre_e_aplica_migracoes() {

@@ -1296,3 +1296,80 @@ aviso e **retorna sem falhar**. Pular é honesto; passar em silêncio fingindo
 que testou, não. Fica registrado que no seu Windows este teste pode não exercer
 nada na primeira execução — e nesse caso o defeito continua sem prova até você
 ligar o Modo de Desenvolvedor.
+
+## §17 — "Não abriu. Tente de novo" — e o erro real que ficou no caminho
+
+Antes de ler o `B:`, o comando falhou:
+
+```text
+Lendo B:… (Ctrl+C interrompe sem estragar nada)
+O arquivo de dados do Guilume não abriu. Tente de novo em alguns segundos.
+```
+
+O `diagnosticar`, rodado logo depois, abriu o mesmo banco sem dificuldade:
+
+```text
+Banco    C:\Users\drein\AppData\Local\Guilume\guilume.db (existente)
+Versão   2 · 3,5 MB em disco
+```
+
+Então o banco abria. O erro acontecia **depois**, na primeira gravação — e a
+mensagem o apagava.
+
+### A causa: o texto existia e era descartado
+
+```rust
+fn erro_banco(e: rusqlite::Error) -> Error { Error::Storage(e.to_string()) }
+```
+
+O `to_string()` do rusqlite carrega a causa exata: `disk I/O error`,
+`database is locked`, o código estendido. E então:
+
+```rust
+Self::Storage(_) => "O arquivo de dados do Guilume não abriu. Tente de novo…"
+```
+
+O `_` é onde a causa morre. A única coisa que a pessoa recebe é uma frase que
+não diz o que houve — e um conselho que não resolve nenhum dos casos possíveis:
+"tente de novo" não conserta disco cheio, arquivo somente-leitura, nem WAL
+órfão.
+
+É o mesmo defeito do `index out of bounds` do §13, em outra roupa: **o programa
+sabe, e escolhe não contar.** O custo é sempre o mesmo — rodadas inteiras
+gastas em adivinhação.
+
+### O que foi corrigido
+
+**1. A causa chega à tela.**
+
+```text
+Não foi possível usar o arquivo de dados do Guilume.
+  Detalhe: disk I/O error (code 522)
+```
+
+Frase humana na frente, detalhe técnico embaixo. Dois testes: um garante que a
+causa aparece, outro que uma causa vazia não deixa `Detalhe:` pendurado — este
+segundo foi escrito depois de simular e ver que falharia.
+
+**2. `diagnosticar` testa a gravação, não só a abertura.**
+
+```text
+Gravação      ok
+```
+
+`Db::testar_gravacao` faz `CREATE TABLE` + `INSERT` numa transação e desfaz com
+`rollback`. Tabela `TEMP` não serviria: vive em memória e passaria mesmo com o
+banco em disco cheio. E tem de ser desfeita — diagnóstico não deixa resíduo.
+
+Com isso, o próximo `diagnosticar` responde sozinho a pergunta que gastou esta
+rodada.
+
+### O que ficou sem resposta
+
+**A causa da falha original.** Não sei se foi disco cheio, arquivo travado ou
+WAL órfão — porque o programa não contou. É honesto dizer isso: a correção
+torna a próxima ocorrência diagnosticável, não explica a primeira.
+
+O que se sabe: `diagnosticar` na sequência funcionou, e `volumes` também. Então
+o estado do banco agora aceita uso — a condição que quebrou era passageira ou
+dependia de algo que a leitura faz e os outros comandos não fazem.

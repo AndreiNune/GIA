@@ -927,3 +927,59 @@ na classificação feita na gravação — e só era visível numa plataforma em
 Foi a primeira vez que os testes antigos do `gl-store` rodaram no Windows. O
 `cargo test` que eu vinha pedindo desde o começo não era formalidade: era a
 única coisa capaz de ver isto.
+
+## §14 — Primeira vez que a suíte inteira roda no Windows
+
+```
+gl-cli       11
+gl-core      29
+gl-gui        0
+gl-platform   27
+gl-scanner    33
+gl-store     52
+gl-theme     13
+             ---
+unidades    165
+doc-tests     6
+             ---
+TOTAL       171 passed; 0 failed
+```
+
+Zero vermelhos. Zero avisos.
+
+Duas coisas que só apareceram porque o `cargo test` finalmente atravessou o
+workspace inteiro:
+
+**O `gl-theme` tem 13 testes e nunca foi mencionado.** Ele sempre esteve no
+workspace; simplesmente nunca chegava a rodar, porque a compilação parava
+antes. Uma suíte inteira — contraste, paleta, cores de assunto — verde há
+meses sem que ninguém visse o resultado.
+
+**Os 52 testes do `gl-store` passam no Windows.** O `gl-store` tem 52, um a
+mais que os 51 que eu vinha contando: o teste novo do perfil explícito (§13).
+Até hoje, todos os testes do banco só tinham rodado em Linux — e é justamente
+ali que `pasta_do_usuario()` devolve `None` e esconde a classe de defeito do
+§13.
+
+### O caminho até aqui
+
+| passo | verdes | vermelhos |
+|---|---|---|
+| `cargo test` parava no `gl-cli` | — | compilação |
+| liberado o `gl-cli` | 147 | 4 |
+| perfil explícito na gravação | 138 (+1 novo) | 13 de compilação |
+| `gravar()` devolve `Result` | **171** | **0** |
+
+O salto de 147 para 171 não é só a correção dos quatro: são os 13 do
+`gl-theme` e os doc-tests, que nunca tinham sido executados nem contados.
+
+### A lição que fica
+
+Eu vinha tratando `cargo test` como formalidade — "roda aí e me manda o
+erro". Não é. **É a única coisa no projeto que olha o código pronto com olhos
+de fora.** Enquanto ele parava no primeiro crate, cinco dos sete estavam sem
+verificação nenhuma, e um deles (`gl-store`) tinha um defeito de plataforma
+esperando a primeira execução no Windows.
+
+O `verificar.py` cobre o que dá sem compilador. Mas o que dá sem compilador é
+justamente o que não precisa de compilador.

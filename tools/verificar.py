@@ -649,6 +649,117 @@ def verificar_struct_incompleto():
     return problemas
 
 
+def verificar_self_mutavel():
+    """Metodo `&mut self` chamado de dentro de funcao `&self`.
+
+    Foi erro real: `agora_do_banco(&self)` chamava `self.conn_raw()`, que e'
+    `pub(crate) fn conn_raw(&mut self)`. O `rustc` responde E0596 — "cannot
+    borrow `*self` as mutable, as it is behind a `&` reference".
+
+    O indice de recebedores e' **do workspace inteiro**, nao por arquivo:
+    `conn_raw` e' declarado em `lib.rs` e chamado em `arquivos.rs`, e a
+    primeira versao desta checagem nao pegava justamente por olhar um arquivo
+    so. (Provada no sentido ruim antes de aceita: com o defeito posto de
+    volta, ela dizia "ok".)
+
+    Limitacao consciente: metodo de crate de fora (`rusqlite`, `walkdir`) nao
+    tem declaracao aqui para conferir.
+    """
+    fontes = {}
+    for caminho in arquivos():
+        src = open(caminho, "rb").read()
+        fontes[caminho] = (src, PARSER.parse(src).root_node)
+
+    # nome -> tipos de recebedor vistos em todo o workspace
+    recebedores = {}
+
+    def coletar(no):
+        for filho in no.children:
+            if filho.type == "impl_item":
+                corpo = filho.child_by_field_name("body")
+                if corpo is not None:
+                    for item in corpo.children:
+                        if item.type != "function_item":
+                            continue
+                        nome_no = item.child_by_field_name("name")
+                        params = item.child_by_field_name("parameters")
+                        if nome_no is None or params is None:
+                            continue
+                        tipo = "valor"
+                        for param in params.children:
+                            if param.type == "self_parameter":
+                                texto = param.text.decode()
+                                if "&mut" in texto:
+                                    tipo = "mut"
+                                elif "&" in texto:
+                                    tipo = "ref"
+                                break
+                        recebedores.setdefault(nome_no.text.decode(), set()).add(tipo)
+            coletar(filho)
+
+    for _src, arvore in fontes.values():
+        coletar(arvore)
+
+    # Um metodo conta como "exige &mut" quando **so** aparece assim. Metodo com
+    # `&self` em algum lugar e `&mut self` em outro e' sobrecarga de impl
+    # diferente; aqui nao ha esse caso, e tratar como ambiguo e' mais seguro
+    # que acusar errado.
+    exigem_mut = {n for n, tipos in recebedores.items() if tipos == {"mut"}}
+    if not exigem_mut:
+        return []
+
+    problemas = []
+    for caminho, (src, arvore) in fontes.items():
+
+        def conferir(no):
+            if no.type == "function_item":
+                params = no.child_by_field_name("parameters")
+                corpo = no.child_by_field_name("body")
+                recebe_ref = False
+                if params is not None:
+                    for param in params.children:
+                        if (
+                            param.type == "self_parameter"
+                            and "&" in param.text.decode()
+                            and "&mut" not in param.text.decode()
+                        ):
+                            recebe_ref = True
+                if recebe_ref and corpo is not None:
+
+                    def olhar(x):
+                        if x.type == "call_expression":
+                            func = x.child_by_field_name("function")
+                            if func is not None and func.type == "field_expression":
+                                campo = func.child_by_field_name("field")
+                                alvo = func.child_by_field_name("value")
+                                if (
+                                    campo is not None
+                                    and alvo is not None
+                                    and alvo.text.decode() == "self"
+                                ):
+                                    nome = campo.text.decode()
+                                    if nome in exigem_mut:
+                                        linha = (
+                                            src[: x.start_byte]
+                                            .decode("utf-8", "replace")
+                                            .count("\n")
+                                            + 1
+                                        )
+                                        problemas.append(
+                                            f"{caminho}:{linha}: `self.{nome}()` exige"
+                                            f" `&mut self`, mas a funcao recebe `&self`"
+                                        )
+                        for filho in x.children:
+                            olhar(filho)
+
+                    olhar(corpo)
+            for filho in no.children:
+                conferir(filho)
+
+        conferir(arvore)
+    return problemas
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -659,6 +770,7 @@ def main():
         ("match exaustivo", verificar_match_exaustivo()),
         ("nomes duplicados", verificar_duplicados()),
         ("struct incompleto", verificar_struct_incompleto()),
+        ("self mutavel", verificar_self_mutavel()),
     ]
     total = 0
     for nome, problemas in grupos:

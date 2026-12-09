@@ -763,7 +763,10 @@ impl Db {
     ///
     /// Uma fonte só torna a divergência impossível.
     pub fn agora_do_banco(&self) -> Result<i64> {
-        self.conn_raw()
+        // `conn()` (imutável): consulta não precisa de `&mut`. `conn_raw`
+        // exigiria `&mut self` e obrigaria `ler_disco` a ter o banco mutável
+        // só para ler um relógio.
+        self.conn()
             .query_row("SELECT strftime('%s','now')", [], |r| {
                 r.get::<_, i64>(0)
             })

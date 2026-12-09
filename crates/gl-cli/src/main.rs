@@ -83,16 +83,16 @@ const AJUDA: &str = "Guilume — o guia dos seus arquivos\n\
          Uso: guilume <comando>\n\
          \n\
          Comandos:\n\
-         \x20 volumes              lista os discos e pendrives conectados\n\
-         \x20 ler C:               lê o disco e guarda o inventário\n\
-         \x20 maiores C: [n]       os n maiores arquivos do disco (20 por padrão)\n\
-         \x20                       acrescente \"tudo\" para incluir pastas do sistema\n\
-         \x20 pastas C: [n]        as n pastas que mais ocupam espaço\n\
-         \x20 buscar <texto>       procura arquivos pelo nome\n\
-         \x20 assuntos             lista os assuntos criados\n\
-         \x20 retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
-         \x20 diagnosticar         onde ficam os dados e o estado do banco\n\
-         \x20 ajuda                mostra esta mensagem\n\
+           volumes               lista os discos e pendrives conectados\n\
+           ler C:                lê o disco e guarda o inventário\n\
+           maiores C: [n]        os n maiores arquivos do disco (20 por padrão)\n\
+                                 acrescente \"tudo\" para incluir pastas do sistema\n\
+           pastas C: [n]         as n pastas que mais ocupam espaço\n\
+           buscar <texto>        procura arquivos pelo nome\n\
+           assuntos              lista os assuntos criados\n\
+           retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
+           diagnosticar          onde ficam os dados e o estado do banco\n\
+           ajuda                 mostra esta mensagem\n\
          \n\
          A interface gráfica abre pelo atalho do Guilume no menu Iniciar.";
 
@@ -1209,8 +1209,14 @@ mod testes {
 
     #[test]
     fn arvore_ordena_do_maior_para_o_menor_em_todo_nivel() {
+        // `C:\Users\Ana` precisa estar na lista: sem ela, `Pequena` e
+        // `Grande` ficam órfãs e a montagem as pendura na raiz (de propósito —
+        // órfã descartada sumiria da soma). A primeira versão deste teste
+        // esqueceu a mãe e passou a medir outra coisa: a ordem saía
+        // `Grande, Windows, Pequena, Users` em vez de `Windows, Users`.
         let pastas = vec![
             na_arvore(r"C:\Users", 1, 1, false),
+            na_arvore(r"C:\Users\Ana", 100, 1, false),
             na_arvore(r"C:\Users\Ana\Pequena", 10, 1, false),
             na_arvore(r"C:\Users\Ana\Grande", 9_000, 1, false),
             na_arvore(r"C:\Windows", 5_000, 1, true),
@@ -1221,10 +1227,20 @@ mod testes {
         };
         let raiz = montar_arvore("C:", &dicas);
 
-        assert_eq!(raiz.filhos[0].nome, "Windows", "o maior primeiro");
-        let ana = &raiz.filhos[1].filhos[0];
+        // `Windows` tem 5.000 (sem filhas). `Users` soma 1 próprio + 100 de
+        // `Ana` + 10 + 9.000 = 9.111. Então `Users` vem primeiro.
+        let nomes: Vec<&str> = raiz.filhos.iter().map(|f| f.nome.as_str()).collect();
+        assert_eq!(nomes, vec!["Users", "Windows"], "o maior primeiro");
+
+        let users = &raiz.filhos[0];
+        assert_eq!(users.total, 1 + 100 + 10 + 9_000);
+        let ana = &users.filhos[0];
         assert_eq!(ana.nome, "Ana");
-        assert_eq!(ana.filhos[0].nome, "Grande", "e o maior primeiro lá dentro");
+        assert_eq!(ana.total, 100 + 10 + 9_000, "100 próprios + as duas filhas");
+
+        // E dentro de `Ana`, a ordem é pelo tamanho somado, não pelo nome.
+        let dentro: Vec<&str> = ana.filhos.iter().map(|f| f.nome.as_str()).collect();
+        assert_eq!(dentro, vec!["Grande", "Pequena"]);
     }
 
     #[test]
@@ -1357,8 +1373,13 @@ mod testes {
     #[test]
     fn ajuda_alinha_as_descricoes_na_mesma_coluna() {
         // Cada linha de comando é "  <comando><espaços><descrição>". Todas as
-        // descrições começam na coluna 23 — um espaço a menos desalinha a
-        // lista na tela do usuário, e isso passa despercebido em revisão.
+        // descrições começam na **mesma coluna** — um espaço a menos desalinha
+        // a lista na tela do usuário, e isso passa despercebido em revisão.
+        //
+        // A coluna é 24 porque o comando mais longo (`retrato C: [arquivo]`,
+        // 20 caracteres) mais o recuo de 2 pede 22, e o separador de 2 espaços
+        // leva a 24. O valor era 23 e `retrato` ficava um espaço à direita —
+        // este teste pegou exatamente isso.
         // A linha de continuação ("acrescente \"tudo\"…") não é comando:
         // é continuação da descrição anterior.
         let comandos: Vec<&str> = AJUDA
@@ -1375,7 +1396,7 @@ mod testes {
             .collect();
         assert_eq!(
             colunas,
-            std::collections::BTreeSet::from([23_usize]),
+            std::collections::BTreeSet::from([24_usize]),
             "descrições desalinhadas em:\n{}",
             comandos.join("\n")
         );

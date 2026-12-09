@@ -286,7 +286,10 @@ mod tests {
     fn reclassificar_corrige_indice_feito_com_regras_antigas() {
         // O caso real: 315 mil linhas com `protegido` decidido pelas regras
         // velhas (pagefile.sys e cinco codex.exe na lista de maiores).
-        let mut db = Db::em_memoria().unwrap();
+        // Sem `mut`: `reclassificar_protecao(&self)` e `db.conn` não exigem.
+        // O `mut` estava aqui desde antes de `reclassificar_protecao` passar a
+        // receber `&self`, e o compilador avisou (`unused_mut`).
+        let db = Db::em_memoria().unwrap();
         db.conn
             .execute(
                 "INSERT INTO volumes (letra, tipo, filesystem, visto_em)

@@ -665,3 +665,62 @@ A mensagem estava errada para o caso. "Saíram do disco" descreve uma coisa; o
 que aconteceu foi "deixaram de ser lidos". Corrigido: o texto agora diz
 **"saíram do índice"** e, quando houve pastas puladas, avisa que parte disso
 continua no disco.
+
+## §10 — Os dois testes que falharam
+
+Rodar `cargo test` pela primeira vez na etapa devolveu 9 verdes e 2 vermelhos.
+Os dois vermelhos valem mais que os 9 verdes.
+
+### `arvore_ordena_do_maior_para_o_menor_em_todo_nivel`
+
+```
+left:  "Grande"
+right: "Windows"
+```
+
+O teste montava uma árvore com `C:\Users`, `C:\Users\Ana\Pequena`,
+`C:\Users\Ana\Grande` e `C:\Windows` — e **esqueceu `C:\Users\Ana`**.
+
+Sem a mãe, as duas netas ficam órfãs, e o código as pendura na raiz de
+propósito (órfã descartada sumiria da soma, o defeito do §3 outra vez). A raiz
+ficou com quatro filhos em vez de dois, ordenados por tamanho:
+`Grande, Windows, Pequena, Users`.
+
+**O código estava certo; o teste estava errado.** Ele não media o que dizia
+medir. Corrigido: inclui `Ana`, e as contas agora conferem byte a byte
+(`Users` = 1 + 100 + 10 + 9.000 = 9.111, `Windows` = 5.000, `Users` primeiro).
+
+Vale registrar o primeiro `assert` que escrevi ao corrigir: `users.total ==
+9_110`. Errado por **1 byte** — esqueci o próprio byte de `Users`. Peguei
+calculando em Python antes de commitar, não lendo o diff.
+
+### `ajuda_alinha_as_descricoes_na_mesma_coluna`
+
+```
+left: {23, 24}
+```
+
+Este pegou um defeito **de verdade**, na saída:
+
+```
+  retrato C: [arquivo]  salva o que há no disco para a janela abrir
+  diagnosticar         onde ficam os dados e o estado do banco
+```
+
+`retrato C: [arquivo]` tem 20 caracteres; os outros comandos caberiam em 19. A
+coluna era 23 e só ele ficava um espaço à direita. Ninguém vê isso olhando a
+tela — o teste viu.
+
+A coluna passou a ser **24** (2 de recuo + 20 do comando mais longo + 2 de
+separador), e o teste confere o valor exato em vez de "todas iguais a 23".
+
+### O que isso ensina sobre os testes
+
+Um teste que falha pode estar certo sobre o código, certo sobre o teste, ou
+errado sobre os dois. A diferença só aparece lendo o valor real que o `rustc`
+imprime — `left: "Grande"` diz em uma linha o que eu levaria meia hora
+tentando deduzir.
+
+E os 9 verdes não provam nada sobre os testes que nunca rodaram nas rodadas
+anteriores: até este momento, 28 testes escritos na etapa nunca haviam
+executado uma linha.

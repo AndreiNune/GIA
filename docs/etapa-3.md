@@ -983,3 +983,76 @@ esperando a primeira execução no Windows.
 
 O `verificar.py` cobre o que dá sem compilador. Mas o que dá sem compilador é
 justamente o que não precisa de compilador.
+
+## §15 — O primeiro comando que age: `abrir`
+
+Até aqui o Guilume só olhava. `maiores` lista, `buscar` procura, `pastas` soma
+— e nada acontece no disco. Este é o primeiro comando que **faz**: ele abre a
+pasta no Explorer com o arquivo selecionado.
+
+```text
+guilume maiores C: 20
+guilume abrir C: 3         # abre o 3º daquela lista
+```
+
+### Por que abrir e não apagar
+
+O disco onde o Guilume mais vai rodar tem **2,3 GB livres de 222 GB**. Um bug de
+exclusão ali não apaga um arquivo: apaga a margem de erro do Windows.
+
+Antes de qualquer ação destrutiva existir, a passagem *índice → caminho real*
+precisa estar provada. Abrir o Explorer exercita exatamente essa passagem —
+ler um caminho do banco, conferir que ainda existe no disco, entregar ao
+sistema — e erra sem consequência. É o menor passo que ainda é um passo.
+
+### O que ele mudou na arquitetura
+
+`gl-platform/abrir.rs`, seguindo a divisão que o crate já tinha:
+
+| parte | onde | testável em qualquer máquina |
+|---|---|---|
+| decidir o que abrir | `alvo_para_abrir` | **sim** (5 testes) |
+| falar com o Windows | `abrir_alvo` | não |
+
+`alvo_para_abrir` confere o caminho no disco antes de qualquer coisa. Entre a
+leitura do disco e o clique podem ter passado dias: o índice diz que o arquivo
+existe, o disco diz que não. Quem manda é o disco — e o erro é `NotFound`, com
+o caminho na mensagem, que é o mesmo erro que o resto do projeto já usa para
+"estava no índice e não está no disco".
+
+### Dois defeitos pegos antes do `rustc`
+
+**1. `guilume abrir C: 0` abria o primeiro arquivo.** O código usava
+`numero.saturating_sub(1)`, que transforma `0 - 1` em `0`. A pessoa pedia nada
+e o programa entregava um arquivo, em silêncio. Agora é `checked_sub`, e zero
+cai na mensagem de uso.
+
+Foi a simulação em Python que pegou, não a revisão: eu tinha escrito o teste
+afirmando `lista.get(0usize.saturating_sub(1)) == None`, o que é **falso** —
+`lista[0]` existe. O teste estava errado do mesmo jeito que o código.
+
+**2. Três cópias do "9 comandos".** O número vivia em `crates/gl-cli/src/main.rs`,
+em `tools/conferir_ajuda.py` e em `tools/verificar.py`. Ao acrescentar o
+décimo comando, duas cópias acusaram e uma terceira quase passou. Agora
+`ESPERADOS` e `COLUNA` vivem só em `conferir_ajuda.py`, e o `verificar.py` lê
+de lá — provado por sabotagem (mudar `ESPERADOS` para 11 faz o `verificar.py`
+acusar).
+
+### A checagem que precisou aprender `#[cfg]`
+
+`verificar.py` acusou `abrir_alvo` duplicado em `abrir.rs`. Ele estava errado:
+as duas funções são `#[cfg(windows)]` e `#[cfg(not(windows))]`, mutuamente
+exclusivas, e o `rustc` aceita.
+
+A primeira correção foi **pior que o problema**: passei a usar o texto do `cfg`
+como escopo, e com isso uma função **sem** `cfg` deixou de conflitar com uma
+com `cfg` — sabotagem que passou verde. Item sem `cfg` existe sempre, logo
+conflita com todas as variantes. Corrigido, e provado com três sabotagens:
+
+| sabotagem | antes | agora |
+|---|---|---|
+| dois `#[cfg(windows)]` | acusava | acusa |
+| duplicata sem `cfg` | **passava** | acusa |
+| `cfg(not)` removido, sobra sem `cfg` | **passava** | acusa |
+
+Sabotagem que passa verde não é sabotagem: é teste que não testa.

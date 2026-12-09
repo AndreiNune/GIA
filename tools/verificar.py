@@ -491,6 +491,13 @@ def verificar_duplicados():
 
     O escopo importa: `impl A { fn new() }` e `impl B { fn new() }` sao
     legitimos. Por isso cada `impl` e um escopo separado, e o modulo e outro.
+
+    `#[cfg(...)]` tambem separa mundos: `#[cfg(windows)] fn f()` e
+    `#[cfg(not(windows))] fn f()` sao a mesma funcao escrita duas vezes, uma
+    para cada sistema — o `rustc` aceita, e a checagem precisa aceitar. A
+    chave do escopo e' o texto do `cfg`, entao `windows` e `not(windows)`
+    caem em escopos diferentes e um `cfg(windows)` repetido continua sendo
+    erro.
     """
     problemas = []
     for caminho in arquivos():
@@ -499,6 +506,21 @@ def verificar_duplicados():
 
         # escopo -> {nome: primeira linha}
         escopos = {}
+
+        def cfgs_de(no):
+            """Texto dos `#[cfg(...)]` que estao imediatamente antes de `no`."""
+            achados = []
+            irmao = no.prev_sibling
+            while irmao is not None and irmao.type in ("attribute_item", "line_comment", "block_comment"):
+                if irmao.type == "attribute_item":
+                    texto = irmao.text.decode()
+                    if "cfg" in texto:
+                        achados.append(" ".join(texto.split()))
+                elif irmao.type in ("line_comment", "block_comment"):
+                    # comentario entre o atributo e o item ainda pertence a ele
+                    pass
+                irmao = irmao.prev_sibling
+            return sorted(set(achados))
 
         def varrer(no, escopo):
             for filho in no.children:
@@ -529,14 +551,29 @@ def verificar_duplicados():
                         continue
                     nome = nome_no.text.decode()
                     linha = src[: nome_no.start_byte].decode("utf-8", "replace").count("\n") + 1
-                    visto = escopos.setdefault(escopo, {})
-                    if nome in visto:
-                        problemas.append(
-                            f"{caminho}:{linha}: `{nome}` ja definido na linha"
-                            f" {visto[nome]} (mesmo escopo)"
-                        )
-                    else:
-                        visto[nome] = linha
+
+                    # `#[cfg(...)]` separa mundos: `#[cfg(windows)] fn f` e
+                    # `#[cfg(not(windows))] fn f` sao a mesma funcao escrita
+                    # duas vezes, uma por sistema, e o rustc aceita.
+                    #
+                    # Mas item SEM cfg existe sempre, entao conflita com
+                    # qualquer variante — e foi exatamente o furo da primeira
+                    # versao desta excecao: `fn f` sem cfg e `#[cfg(windows)]
+                    # fn f` caiam em escopos diferentes e a duplicata passava.
+                    # Sabotagem que passou verde nao e' sabotagem, e' teste
+                    # que nao testa.
+                    cfgs = frozenset(cfgs_de(filho))
+                    por_nome = escopos.setdefault(escopo, {})
+                    anteriores = por_nome.setdefault(nome, [])
+                    for cfg_visto, linha_vista in anteriores:
+                        if not cfgs or not cfg_visto or cfgs == cfg_visto:
+                            problemas.append(
+                                f"{caminho}:{linha}: `{nome}` ja definido na linha"
+                                f" {linha_vista} (mesmo escopo"
+                                f"{'' if not cfg_visto and not cfgs else ', cfg ' + (', '.join(sorted(cfgs)) or 'sem cfg') + ' x ' + (', '.join(sorted(cfg_visto)) or 'sem cfg')})"
+                            )
+                            break
+                    por_nome[nome].append((cfgs, linha))
                 varrer(filho, escopo)
 
         varrer(arvore, "modulo")
@@ -762,7 +799,7 @@ def verificar_self_mutavel():
 
 
 def verificar_ajuda():
-    """O texto do `ajuda` como o Rust o enxerga: 9 comandos, coluna 24.
+    """O texto do `ajuda` como o Rust o enxerga: os comandos e a coluna.
 
     A armadilha: dentro de literal de Rust, `\` no fim da linha apaga o
     newline **e os espacos do inicio da linha seguinte**. Um `AJUDA` escrito
@@ -798,16 +835,26 @@ def verificar_ajuda():
         and l.strip()[0].isalpha()
         and "acrescente" not in l
     ]
-    if len(comandos) != 9:
+    # O numero esperado vem do `conferir_ajuda.py`, nao daqui. Antes esta
+    # funcao tinha a propria copia do `9` e as duas saiam de sincronia na
+    # primeira vez que um comando novo entrou — duas fontes para o mesmo
+    # numero e' o defeito que este projeto vive consertando.
+    esperados = getattr(modulo, "ESPERADOS", None)
+    coluna = getattr(modulo, "COLUNA", 24)
+    if esperados is None:
+        problemas.append("conferir_ajuda.py nao define ESPERADOS")
+        return problemas
+
+    if len(comandos) != esperados:
         problemas.append(
-            f"ajuda: esperava 9 comandos, achei {len(comandos)}"
+            f"ajuda: esperava {esperados} comandos, achei {len(comandos)}"
             f" (literal perdeu o recuo?)"
         )
         return problemas
 
     colunas = {l.rfind("  ") + 2 for l in comandos}
-    if colunas != {24}:
-        problemas.append(f"ajuda: descricoes nas colunas {sorted(colunas)}, esperado 24")
+    if colunas != {coluna}:
+        problemas.append(f"ajuda: descricoes nas colunas {sorted(colunas)}, esperado {coluna}")
 
     return problemas
 

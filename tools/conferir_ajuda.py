@@ -56,6 +56,16 @@ def valor_do_ajuda():
     return "".join(saida)
 
 
+# Quantos comandos a ajuda anuncia e em que coluna as descricoes comecam.
+#
+# Ficam no topo, e nao dentro de `main`, porque `verificar.py` tambem precisa
+# deles: antes cada arquivo tinha a propria copia e as duas saiam de sincronia
+# na primeira vez que um comando novo entrava. Numero repetido em dois lugares
+# e' um numero que vai divergir.
+ESPERADOS = 10
+COLUNA = 24
+
+
 def main():
     texto = valor_do_ajuda()
     problemas = []
@@ -72,12 +82,11 @@ def main():
         if l.startswith("  ") and l.strip() and l.strip()[0].isalpha() and "acrescente" not in l
     ]
 
-    # 9 comandos reais. O `>= 8` do teste em Rust deixa passar a perda de um
-    # comando — foi o que aconteceu na prova de sabotagem: 9 viraram 8 e a
-    # checagem disse "ok". Aqui o número é exato, e qualquer comando novo que
-    # entre na ajuda pede atualização explícita deste valor (o que é bom: força
-    # olhar para o lugar certo).
-    ESPERADOS = 9
+    # O `>= 8` do teste em Rust deixava passar a perda de um comando — foi o
+    # que aconteceu na prova de sabotagem: 9 viraram 8 e a checagem disse "ok".
+    # Aqui o número é exato (`ESPERADOS`, no topo), e qualquer comando novo
+
+    # obriga a olhar para o lugar certo.
     if len(comandos) != ESPERADOS:
         problemas.append(
             f"esperava exatamente {ESPERADOS} comandos, achei {len(comandos)}"
@@ -88,8 +97,8 @@ def main():
         pos = linha.rfind("  ")
         colunas.add(pos + 2)
 
-    if colunas != {24}:
-        problemas.append(f"colunas das descricoes: {sorted(colunas)} (esperado [24])")
+    if colunas != {COLUNA}:
+        problemas.append(f"colunas das descricoes: {sorted(colunas)} (esperado [{COLUNA}])")
 
     # Reproduz `ajuda_lista_todos_os_comandos`.
     for comando in [

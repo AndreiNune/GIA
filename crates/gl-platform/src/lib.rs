@@ -20,6 +20,7 @@
 // revisor saiba onde olhar.
 #![warn(unsafe_code)]
 
+pub mod abrir;
 pub mod paths;
 pub mod protected;
 pub mod volumes;

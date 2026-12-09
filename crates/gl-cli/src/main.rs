@@ -12,6 +12,7 @@
 //! guilume ler C:             # lê o disco e guarda no banco
 //! guilume maiores C:         # os 20 maiores arquivos
 //! guilume buscar nota        # procura pelo nome
+//! guilume abrir C: 3         # abre no Explorer o 3º de "maiores"
 //! guilume diagnosticar       # onde ficam os dados, estado do banco
 //! guilume assuntos           # lista os assuntos criados
 //! ```
@@ -51,6 +52,11 @@ fn main() -> ExitCode {
         "buscar" | "procurar" => buscar(
             &args.get(1..).map(|a| a.join(" ")).unwrap_or_default(),
         ),
+        "abrir" | "open" => abrir(
+            args.get(1).map(String::as_str).unwrap_or("C:"),
+            args.get(2).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1),
+            args.iter().any(|a| a == "tudo" || a == "--tudo"),
+        ),
         "retrato" | "snapshot" => retrato(
             args.get(1).map(String::as_str).unwrap_or("C:"),
             args.get(2).map(String::as_str),
@@ -89,6 +95,7 @@ const AJUDA: &str = "Guilume — o guia dos seus arquivos\n\
          \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20acrescente \"tudo\" para incluir pastas do sistema\n\
          \x20\x20pastas C: [n]         as n pastas que mais ocupam espaço\n\
          \x20\x20buscar <texto>        procura arquivos pelo nome\n\
+         \x20\x20abrir C: [n]          abre no Explorer o n-ésimo de \"maiores\"\n\
          \x20\x20assuntos              lista os assuntos criados\n\
          \x20\x20retrato C: [arquivo]  salva o que há no disco para a janela abrir\n\
          \x20\x20diagnosticar          onde ficam os dados e o estado do banco\n\
@@ -391,6 +398,58 @@ fn maiores(letra: &str, quantos: usize, tudo: bool) -> Result<()> {
         );
         println!("      {}", a.caminho.display());
     }
+    Ok(())
+}
+
+/// Abre no Explorer o arquivo de número `n` da lista de `maiores`.
+///
+/// Este é o primeiro comando do Guilume que **faz** alguma coisa no disco em
+/// vez de só ler. Ele não apaga nem move: abre a pasta com o arquivo
+/// selecionado e devolve o controle. É de propósito — a passagem
+/// *índice → caminho real* precisa estar provada antes de qualquer ação
+/// destrutiva existir, e aqui ela se prova sem risco nenhum.
+///
+/// O número é o mesmo que `guilume maiores` mostra, para a pessoa poder ler a
+/// lista e pedir um item sem copiar caminho à mão.
+fn abrir(letra: &str, numero: usize, tudo: bool) -> Result<()> {
+    let db = abrir_banco()?;
+    let letra = gl_scanner::normalizar_letra(letra)?;
+    let Some(disco) = db.volume_por_letra(&letra)? else {
+        println!("O disco {letra} ainda não foi lido. Rode: guilume ler {letra}");
+        return Ok(());
+    };
+
+    db.atualizar_protecao_se_preciso()?;
+
+    // A mesma lista que `maiores` mostra, com o mesmo filtro: se o número não
+    // batesse, a pessoa pediria o item 3 e abriria outro arquivo. Lista
+    // diferente de lista é a pior forma de errar.
+    // `saturating_sub(1)` aqui seria um defeito silencioso: com `n = 0` ele
+    // devolve 0, e `guilume abrir C: 0` abriria o **primeiro** arquivo como se
+    // a pessoa tivesse pedido. Zero não é item nenhum, então é erro de uso.
+    let Some(indice) = numero.checked_sub(1) else {
+        println!(
+            "A posição começa em 1. \"guilume maiores {letra}\" mostra a lista numerada."
+        );
+        return Ok(());
+    };
+
+    let lista = db.maiores(disco.id.0, None, 0, numero, tudo)?;
+    let Some(arquivo) = lista.get(indice) else {
+        println!(
+            "Não há {}º arquivo em {letra}. Rode \"guilume maiores {letra}\" para ver a lista.",
+            numero
+        );
+        return Ok(());
+    };
+
+    println!("{}  {}", format_size(arquivo.tamanho), arquivo.nome);
+    println!("  {}", arquivo.caminho.display());
+
+    // O caminho vem do **banco**, e o banco pode ter dias. Quem confere se ele
+    // ainda existe é o `gl-platform`, num lugar só: a mesma checagem serve
+    // para qualquer ação futura (mover, mandar para a lixeira).
+    gl_platform::abrir::abrir_no_explorer(&arquivo.caminho)?;
     Ok(())
 }
 
@@ -1358,6 +1417,7 @@ mod testes {
             "maiores",
             "pastas",
             "buscar",
+            "abrir",
             "assuntos",
             "retrato",
             "diagnosticar",
@@ -1388,7 +1448,7 @@ mod testes {
             .filter(|l| !l.contains("acrescente"))
             .collect();
 
-        assert!(comandos.len() >= 8, "esperava ao menos 8 comandos");
+        assert_eq!(comandos.len(), 10, "esperava exatamente 10 comandos");
 
         let colunas: std::collections::BTreeSet<usize> = comandos
             .iter()
@@ -1400,6 +1460,56 @@ mod testes {
             "descrições desalinhadas em:\n{}",
             comandos.join("\n")
         );
+    }
+
+    #[test]
+    fn abrir_numera_a_partir_de_um() {
+        // O número que a pessoa digita é o que `maiores` mostra na tela, e
+        // essa lista começa em 1. Um `saturating_sub(1)` errado aqui abriria o
+        // arquivo errado em silêncio — o pior defeito possível num comando que
+        // mexe no disco.
+        let lista = ["grande.mkv", "medio.pdf", "pequeno.txt"];
+
+        for (digitado, esperado) in [(1usize, "grande.mkv"), (2, "medio.pdf"), (3, "pequeno.txt")] {
+            let achado = lista.get(digitado - 1);
+            assert_eq!(achado, Some(&esperado), "o nº {digitado} abriu {achado:?}");
+        }
+
+        // Zero não é item nenhum. `saturating_sub(1)` transformaria 0 em 0 e
+        // abriria o primeiro arquivo em silêncio: a pessoa pediu nada e o
+        // programa entregou um arquivo. `checked_sub` devolve `None`, que é o
+        // que o comando usa.
+        assert_eq!(0usize.checked_sub(1), None, "0 não é item");
+        assert_eq!(4usize.checked_sub(1), Some(3), "4 é o índice 3");
+        assert_eq!(lista.get(3), None, "mas não existe quarto arquivo");
+    }
+
+    #[test]
+    fn abrir_nao_troca_a_lista_que_maiores_mostra() {
+        // `abrir` e `maiores` precisam pedir a MESMA lista, com o mesmo
+        // filtro: se `abrir` incluísse os protegidos e `maiores` não, a pessoa
+        // leria "3. filme.mkv" e abriria outro arquivo.
+        //
+        // Este teste guarda a chamada, não a intenção: os dois usam
+        // `db.maiores(disco.id.0, None, 0, n, tudo)`.
+        let fonte = include_str!("main.rs");
+        let em_maiores = fonte
+            .split("fn maiores(")
+            .nth(1)
+            .and_then(|t| t.split("fn ").next())
+            .expect("corpo de maiores");
+        let em_abrir = fonte
+            .split("fn abrir(")
+            .nth(1)
+            .and_then(|t| t.split("fn ").next())
+            .expect("corpo de abrir");
+
+        for (nome, corpo) in [("maiores", em_maiores), ("abrir", em_abrir)] {
+            assert!(
+                corpo.contains("db.maiores(disco.id.0, None, 0,"),
+                "{nome} não chama db.maiores com os mesmos argumentos"
+            );
+        }
     }
 
     #[test]

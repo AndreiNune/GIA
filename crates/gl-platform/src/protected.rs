@@ -352,6 +352,13 @@ impl Protecao {
             Self::Perfil(p) => Some(format!(
                 "Está em {p}, onde os programas guardam dados. O Guilume não mexe aí."
             )),
+            // `.git` não se refaz sozinho: apagar perde o histórico. Dizer
+            // "o programa refaz" seria mentira, então o texto é outro.
+            Self::Ferramenta(p) if p.eq_ignore_ascii_case(".git") => Some(
+                "É o histórico do controle de versão deste projeto. Se apagar, o \
+                 histórico se perde — não se refaz."
+                    .to_string(),
+            ),
             Self::Ferramenta(p) => Some(format!(
                 "É cache de programa ({p}). Se apagar, o programa refaz na próxima vez."
             )),
@@ -482,7 +489,19 @@ pub fn verificar(caminho: &Path, perfil: Option<&Path>) -> Protecao {
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(segmento))
             {
-                return Protecao::Perfil(segmento.to_string());
+                // `Ferramenta`, não `Perfil`.
+                //
+                // A lista se chama `CACHE_DE_FERRAMENTA` e entrou em `Perfil`
+                // por descuido. A diferença não é cosmética: `Perfil` vira
+                // `MotivoDePular::DadosDePrograma` ("dados de programas"), e
+                // `Ferramenta` vira `CacheDePrograma` ("cache de programas").
+                //
+                // No B: real o `.git` de cada projeto foi contado como dado de
+                // programa — 195 pastas contra 67 de cache. E o balde
+                // `CacheDePrograma` existia na contagem mas **nunca era
+                // produzido por esta lista**: mesma classe de defeito do
+                // `OutroVolume` que nunca aparecia.
+                return Protecao::Ferramenta(segmento.to_string());
             }
         }
 
@@ -623,6 +642,45 @@ mod tests {
                 "mensagem nao avisa que e cache: {motivo}"
             );
         }
+    }
+
+    #[test]
+    fn git_do_projeto_e_cache_de_ferramenta_e_nao_dado_de_programa() {
+        // `CACHE_DE_FERRAMENTA` devolvia `Perfil`, que vira
+        // `MotivoDePular::DadosDePrograma`. No B: real isso contou 195 pastas
+        // como "dados de programas" e só 67 como cache, e o balde
+        // `CacheDePrograma` existia mas **nunca era produzido por esta lista**.
+        let git = verificar(
+            Path::new(r"C:\Users\Ana\source\repos\Teste\.git\objects\ab\cdef0123456789"),
+            Some(&perfil()),
+        );
+        assert!(
+            matches!(git, Protecao::Ferramenta(_)),
+            "o .git tem de ser Ferramenta (cache), veio {git:?}"
+        );
+
+        // E a mensagem não pode dizer que "se apagar, o programa refaz":
+        // apagar `.git` perde o histórico para sempre.
+        let motivo = git.motivo().unwrap_or_default();
+        assert!(
+            !motivo.contains("refaz na próxima"),
+            ".git nao se refaz, a mensagem mente: {motivo}"
+        );
+        assert!(
+            motivo.contains("histórico"),
+            "a mensagem precisa avisar do histórico: {motivo}"
+        );
+
+        // `node_modules` é o caso oposto: esse sim se refaz com `npm install`.
+        let nm = verificar(
+            Path::new(r"C:\Users\Ana\projeto\front\node_modules\react\index.js"),
+            Some(&perfil()),
+        );
+        assert!(matches!(nm, Protecao::Ferramenta(_)), "veio {nm:?}");
+        assert!(
+            nm.motivo().unwrap_or_default().contains("refaz"),
+            "node_modules se refaz, a mensagem deveria dizer isso"
+        );
     }
 
     #[test]

@@ -1564,3 +1564,49 @@ uma explicação falsa em comentário de código, com confiança.
   de que **filha ≤ mãe**.
 * `soma_cria_a_pasta_que_nao_tem_arquivo_direto` — a avó aparece com o valor
   certo. Este é o que pegou o defeito da iteração.
+
+## §20 — `.git` contado como "dados de programas"
+
+O resumo do `ler B:` mostrou:
+
+```text
+  3 pasta(s) sistema · 195 dados de programas · 67 cache · 1 sem acesso
+```
+
+195 contra 67 é uma proporção estranha. Um disco cheio de projetos tem
+`node_modules`, `target`, `__pycache__` e `.git` — coisas que **se refazem**,
+não "os dados dos programas instalados".
+
+### O defeito
+
+`CACHE_DE_FERRAMENTA` (`.vscode`, `.cargo`, `.git`, `.vs`, `node_modules`,
+`__pycache__`, `.docker`, …) devolvia:
+
+```rust
+return Protecao::Perfil(segmento.to_string());   // errado
+```
+
+`Perfil` vira `MotivoDePular::DadosDePrograma`. `Ferramenta` vira
+`CacheDePrograma`. A lista sempre foi de cache, mas rotulava como perfil.
+
+Consequência: `.git` entrava em "dados de programas", e o balde
+`CacheDePrograma` existia na contagem **mas esta lista nunca o produzia** —
+mesma classe de defeito do `OutroVolume`, um balde que está lá e nunca enche.
+
+### A correção mudou a mensagem, e isso importa
+
+Trocar a categoria sozinho fazia `.git` dizer:
+
+> É cache de programa (.git). Se apagar, o programa refaz na próxima vez.
+
+**Isso é falso.** `.git` não se refaz; apagar perde o histórico. `node_modules`
+se refaz com `npm install`; `.git` não. Então a mensagem agora é por caso:
+
+```text
+.git                → "o histórico se perde — não se refaz"
+node_modules, .cargo → "o programa refaz na próxima vez"
+```
+
+O teste `git_do_projeto_e_cache_de_ferramenta_e_nao_dado_de_programa` assere
+os três: categoria, ausência de "refaz na próxima" para `.git`, e presença de
+"refaz" para `node_modules`.

@@ -859,6 +859,57 @@ def verificar_ajuda():
     return problemas
 
 
+def verificar_comandos_em_doc():
+    """Comando citado na documentacao que nao existe no `AJUDA`.
+
+    Erro real: escrevi `guilume abrir C: 3` em `docs/etapa-3.md` e no resumo
+    da sessao antes de o binario existir no PATH de quem le. A pessoa copia o
+    comando, o PowerShell responde "O termo 'guilume' nao e' reconhecido" e a
+    conclusao natural e' que o programa esta quebrado.
+
+    A regra: todo `guilume <subcomando>` citado em `.md` precisa aparecer no
+    `AJUDA`. Assim, documentacao e ajuda contam a mesma historia — e um comando
+    novo obriga a mexer nos dois.
+    """
+    import os as _os
+
+    problemas = []
+    caminho_script = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "conferir_ajuda.py")
+    if not _os.path.exists(caminho_script):
+        return problemas
+
+    import importlib.util
+
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("conferir_ajuda_doc", caminho_script)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    texto_ajuda = modulo.valor_do_ajuda()
+
+    conhecidos = {"guilume"}  # o proprio programa
+    for linha in texto_ajuda.split("\n"):
+        pedaco = linha.strip()
+        if not pedaco:
+            continue
+        primeira = pedaco.split()[0]
+        if primeira and primeira[0].isalpha() and " " not in primeira:
+            conhecidos.add(primeira)
+
+    for caminho in glob.glob("docs/*.md") + glob.glob("*.md"):
+        for numero, linha in enumerate(open(caminho, encoding="utf-8"), 1):
+            for achado in __import__("re").finditer(r"\bguilume\s+([a-z][a-z-]*)", linha):
+                sub = achado.group(1)
+                if sub in conhecidos:
+                    continue
+                # `guilume` seguido de nome de arquivo ou variavel nao e' comando
+                if sub in ("e", "o", "a", "no", "na", "de"):
+                    continue
+                problemas.append(
+                    f"{caminho}:{numero}: `guilume {sub}` nao esta no AJUDA"
+                )
+    return problemas
+
+
 def main():
     grupos = [
         ("sintaxe", verificar_sintaxe()),
@@ -871,6 +922,7 @@ def main():
         ("struct incompleto", verificar_struct_incompleto()),
         ("self mutavel", verificar_self_mutavel()),
         ("texto do ajuda", verificar_ajuda()),
+        ("comando citado em doc existe", verificar_comandos_em_doc()),
     ]
     total = 0
     for nome, problemas in grupos:

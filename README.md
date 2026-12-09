@@ -112,9 +112,28 @@ cargo test --workspace              # regras, proteção, banco, leitura, busca
 cargo run -p gl-cli -- volumes      # discos conectados
 cargo run -p gl-cli -- ler C:       # lê o disco e guarda o inventário
 cargo run -p gl-cli -- maiores C:   # os maiores arquivos
+cargo run -p gl-cli -- pastas C:    # as pastas que mais ocupam
 cargo run -p gl-cli -- buscar nota  # procura pelo nome
+cargo run -p gl-cli -- abrir C: 3   # abre o 3º de "maiores" no Explorer
 cargo run -p gl-cli -- diagnosticar # onde ficam os dados, estado do banco
 cargo run -p gl-gui                 # janela do Guilume
+```
+
+O binário se chama `guilume` (veja `crates/gl-cli/Cargo.toml`), então
+`cargo run -p gl-cli -- maiores C:` e `guilume maiores C:` fazem a mesma
+coisa. A diferença é que `cargo run` compila antes e funciona em qualquer
+cópia do repositório, e `guilume` sozinho só existe depois de instalado:
+
+```bash
+cargo install --path crates/gl-cli   # instala em %USERPROFILE%\.cargo\bin
+```
+
+Se `cargo install` compilar mas o comando continuar "não reconhecido",
+`%USERPROFILE%\.cargo\bin` não está no PATH. Para usar só nesta sessão do
+PowerShell:
+
+```powershell
+$env:Path += ";$env:USERPROFILE\.cargo\bin"
 ```
 
 > Por que compilar no Windows: a listagem de discos usa a API do sistema

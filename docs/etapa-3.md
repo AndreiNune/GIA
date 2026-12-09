@@ -995,6 +995,11 @@ guilume maiores C: 20
 guilume abrir C: 3         # abre o 3º daquela lista
 ```
 
+> `guilume` é o nome do binário, mas ele só existe no PATH depois de
+> `cargo install --path crates/gl-cli`. Numa cópia do repositório sem
+> instalação, o mesmo comando é
+> `cargo run -p gl-cli -- abrir C: 3`.
+
 ### Por que abrir e não apagar
 
 O disco onde o Guilume mais vai rodar tem **2,3 GB livres de 222 GB**. Um bug de
@@ -1090,8 +1095,8 @@ porque o Explorer devolve código 1 mesmo quando abre normalmente. É o tipo de
 código que só se confirma com um dedo no teclado:
 
 ```text
-guilume maiores C: 10
-guilume abrir C: 3
+cargo run -p gl-cli -- maiores C: 10
+cargo run -p gl-cli -- abrir C: 3
 ```
 
 Se o Explorer abrir com o arquivo selecionado, o caminho está provado. Se não

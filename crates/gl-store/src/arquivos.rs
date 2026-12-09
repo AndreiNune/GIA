@@ -726,18 +726,71 @@ fn garantir_pastas(
 
     {
         let mut achar = tx
-            .prepare_cached("SELECT id FROM pastas WHERE volume_id = ?1 AND caminho = ?2")
+            .prepare_cached(
+                "SELECT id FROM pastas WHERE volume_id = ?1 AND caminho = ?2",
+            )
+            .map_err(erro)?;
+        // Carimba a pasta como vista nesta leitura. É o que permite, no fim da
+        // varredura, distinguir "esta pasta existe" de "esta pasta existia na
+        // leitura passada" — e apagar só a segunda.
+        let mut carimbar = tx
+            .prepare_cached(
+                "UPDATE pastas SET lido_em = strftime('%s','now') WHERE id = ?1",
+            )
             .map_err(erro)?;
 
         for caminho in caminhos {
             let id: i64 = achar
-                .query_row(params![volume_id, caminho], |r| r.get(0))
+                .query_row(params![volume_id, &caminho], |r| r.get(0))
                 .map_err(erro)?;
+            carimbar.execute([id]).map_err(erro)?;
             ids.insert(caminho, id);
         }
     }
 
     Ok(ids)
+}
+
+impl Db {
+    /// Apaga o que a leitura passada viu e esta não viu.
+    ///
+    /// Chamado no fim de uma leitura completa. Sem isso, arquivo apagado do
+    /// disco continua na tabela para sempre — e como todas as somas leem a
+    /// tabela, ele continua **ocupando espaço na conta**. Apagar 5 GB e reler
+    /// o disco não devolvia os 5 GB ao número.
+    ///
+    /// Uma leitura interrompida no meio não pode chamar isto: o que faltou
+    /// apareceria como apagado. Quem decide é o `ler`, que só chega ao fim
+    /// quando a varredura terminou.
+    ///
+    /// `lido_em` é gravado pela própria leitura (`strftime('%s','now')`). Tudo
+    /// que ficou com carimbo anterior ao início da varredura é resto das
+    /// anteriores.
+    pub fn apagar_nao_vistos(&mut self, volume_id: i64, desde: i64) -> Result<(u64, u64)> {
+        let tx = self.conn_raw().transaction().map_err(erro)?;
+
+        // Arquivos primeiro: o gatilho `arquivos_saem_da_pasta` desconta o
+        // tamanho da pasta, então a soma em `pastas` já está certa quando a
+        // pasta for apagada.
+        let arquivos = tx
+            .execute(
+                "DELETE FROM arquivos
+                  WHERE volume_id = ?1 AND (lido_em IS NULL OR lido_em < ?2)",
+                params![volume_id, desde],
+            )
+            .map_err(erro)?;
+
+        let pastas = tx
+            .execute(
+                "DELETE FROM pastas
+                  WHERE volume_id = ?1 AND (lido_em IS NULL OR lido_em < ?2)",
+                params![volume_id, desde],
+            )
+            .map_err(erro)?;
+
+        tx.commit().map_err(erro)?;
+        Ok((arquivos as u64, pastas as u64))
+    }
 }
 
 /// Caminho da pasta onde o arquivo está (`C:\a\b.txt` → `C:\a`).
@@ -957,6 +1010,88 @@ mod tests {
             .unwrap()
         };
         assert_eq!(ainda_nulos, 0, "a releitura tem de reconectar o arquivo à pasta");
+    }
+
+    #[test]
+    fn arquivo_apagado_do_disco_para_de_contar_depois_da_releitura() {
+        // O bug: quem sumiu do disco não era apagado da tabela, e todas as
+        // somas leem a tabela. Apagar 5 GB e reler o disco não devolvia os
+        // 5 GB ao número — o arquivo continuava contando para sempre.
+        //
+        // Reproduzido com SQLite real antes da correção: um disco com 200
+        // bytes de verdade somava 5.200.
+        let (mut db, v) = banco_com_disco();
+
+        db.gravar_itens(
+            v,
+            &[
+                item("a.bin", 100, "Documents"),
+                item("grande.bin", 5_000, "Documents"),
+                item("b.bin", 100, "Documents"),
+            ],
+        )
+        .unwrap();
+
+        // A leitura 1 foi ontem. Envelhecer o carimbo é o que torna o cenário
+        // real: sem isso, tudo teria o mesmo segundo e não haveria "antigo".
+        db.conn_raw()
+            .execute("UPDATE arquivos SET lido_em = strftime('%s','now') - 86400", [])
+            .unwrap();
+        db.conn_raw()
+            .execute("UPDATE pastas SET lido_em = strftime('%s','now') - 86400", [])
+            .unwrap();
+
+        let total_antes: i64 = db
+            .conn_raw()
+            .query_row("SELECT SUM(tamanho) FROM arquivos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total_antes, 5_200);
+
+        // A pessoa apaga `grande.bin` e relê o disco agora.
+        let comecou_em: i64 = db
+            .conn_raw()
+            .query_row("SELECT strftime('%s','now') - 60", [], |r| r.get(0))
+            .unwrap();
+
+        db.gravar_itens(
+            v,
+            &[item("a.bin", 100, "Documents"), item("b.bin", 100, "Documents")],
+        )
+        .unwrap();
+
+        let (arquivos, _pastas) = db.apagar_nao_vistos(v, comecou_em).unwrap();
+        assert_eq!(arquivos, 1, "só o arquivo apagado devia sair");
+
+        let total_depois: i64 = db
+            .conn_raw()
+            .query_row("SELECT SUM(tamanho) FROM arquivos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total_depois, 200, "os 5 GB apagados continuaram contando");
+    }
+
+    #[test]
+    fn limpeza_nao_apaga_pasta_que_ainda_tem_arquivo() {
+        // Cuidado oposto: apagar a pasta errada derrubaria a soma dela. A
+        // pasta visitada nesta leitura tem de sobreviver.
+        let (mut db, v) = banco_com_disco();
+        db.gravar_itens(v, &[item("nota.pdf", 1_000, "Documents")])
+            .unwrap();
+
+        // Nenhuma linha é anterior à leitura que acabou de gravar tudo.
+        let agora: i64 = db
+            .conn_raw()
+            .query_row("SELECT strftime('%s','now') - 10", [], |r| r.get(0))
+            .unwrap();
+        let (arquivos, pastas) = db.apagar_nao_vistos(v, agora).unwrap();
+
+        assert_eq!(arquivos, 0);
+        assert_eq!(pastas, 0);
+
+        let total: i64 = db
+            .conn_raw()
+            .query_row("SELECT SUM(tamanho) FROM arquivos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 1_000, "a limpeza levou o que era atual");
     }
 
     #[test]

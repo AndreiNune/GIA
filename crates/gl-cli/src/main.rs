@@ -260,6 +260,15 @@ fn ler(letra: &str) -> Result<()> {
         }
     })?;
 
+    // A leitura passada pode ter visto arquivos que não existem mais. Sem esta
+    // limpeza eles ficam na tabela para sempre e continuam somando: apagar 5 GB
+    // e reler o disco não devolvia os 5 GB ao número.
+    //
+    // Só chega aqui quem percorreu o disco inteiro. Uma leitura interrompida
+    // com Ctrl+C sai pelo `?` acima e não apaga nada — o que faltou aparecer
+    // seria contado como apagado.
+    let (foram_arquivos, foram_pastas) = db.apagar_nao_vistos(resultado.volume_id, resultado.comecou_em)?;
+
     // A classificação de proteção é gravada arquivo por arquivo. Aproveitamos
     // que o índice acabou de ser reescrito para conferir com as regras do
     // programa atual — aqui a varredura é de graça; em consulta, não seria.
@@ -276,6 +285,14 @@ fn ler(letra: &str) -> Result<()> {
         format_size(resultado.resultado.bytes),
         milhar(resultado.resultado.pastas),
     );
+
+    if foram_arquivos > 0 || foram_pastas > 0 {
+        println!(
+            "  {} arquivo(s) e {} pasta(s) saíram do disco desde a última leitura",
+            milhar(foram_arquivos),
+            milhar(foram_pastas)
+        );
+    }
 
     for (motivo, quantidade) in &resultado.resultado.puladas {
         println!(

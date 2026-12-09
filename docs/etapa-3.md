@@ -449,3 +449,63 @@ usuário fez.
 
 É o mesmo padrão do §3: um número sozinho não denuncia erro. Dois números da
 mesma coisa, sim.
+
+## §7 — Apagar 5 GB e o número não descer
+
+`ler` grava o que encontrou, mas **nunca apagava o que não encontrou mais**.
+O código dizia, com todas as letras:
+
+> Quem sumiu do disco **não** é apagado — fica com `lido_em` antigo, e a
+> Etapa 3 decide o que fazer com isso.
+
+Estamos na Etapa 3. E a decisão estava em aberto havia tempo demais para um
+efeito tão concreto: **todas as somas leem a tabela**, então arquivo apagado
+continua ocupando espaço na conta. Apagar 5 GB e rodar `ler C:` de novo não
+devolvia os 5 GB ao número.
+
+Reproduzido com SQLite real, com a consulta exata do programa:
+
+```
+leitura 1 somou: 5200
+leitura 2 somou: 5200   <- 5000 do arquivo apagado continua aqui
+somando só o que foi visto na leitura 2: 200
+```
+
+Um disco com 200 bytes de verdade somando 5,2 GB. É o §3 outra vez — número
+plausível, erro invisível — com causa diferente.
+
+### O conserto
+
+`pastas.lido_em` existia e nunca era escrito. Agora cada leitura carimba as
+pastas que vê, e no fim da varredura o `ler` apaga o que ficou para trás:
+
+```sql
+DELETE FROM arquivos WHERE volume_id = ? AND (lido_em IS NULL OR lido_em < ?);
+DELETE FROM pastas   WHERE volume_id = ? AND (lido_em IS NULL OR lido_em < ?);
+```
+
+Três detalhes que fazem a diferença:
+
+1. **A ordem importa.** Arquivos antes de pastas: o gatilho
+   `arquivos_saem_da_pasta` desconta o tamanho da pasta ao apagar o arquivo,
+   então a soma em `pastas` já está certa quando a pasta sair. Provado com
+   SQLite: `8000 → 3000`, batendo com a soma real dos arquivos.
+2. **O instante é o do começo da varredura**, não o do fim. Uma leitura de
+   disco real leva minutos; usar o relógio do fim apagaria o que foi lido no
+   começo.
+3. **Ctrl+C não apaga nada.** A limpeza só roda se a varredura chegou ao fim.
+   Uma leitura interrompida não pode tratar o que faltou ver como apagado.
+
+O `ler` agora diz o que saiu:
+
+```
+  1.204 arquivo(s) e 118 pasta(s) saíram do disco desde a última leitura
+```
+
+### O que isso significa para o número
+
+Depois desta mudança, `34,9 GB` passa a significar **o que existe agora**, não
+"o que já existiu desde a primeira leitura". As duas fontes de verdade do §3
+continuam valendo: o banco guarda o que o Guilume viu, e `livre`/`total` vêm
+do disco medido na hora. A diferença entre eles é o que está fora do alcance
+da leitura — e agora também deixa de ser inflada por arquivos mortos.

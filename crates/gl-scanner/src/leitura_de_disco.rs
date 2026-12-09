@@ -28,6 +28,13 @@ pub struct LeituraDeDisco {
     pub gravados: u64,
     /// Números da leitura.
     pub resultado: Resultado,
+    /// Quando a varredura começou, em segundos desde 1970.
+    ///
+    /// O `ler` usa isto para apagar o que a leitura passada viu e esta não viu:
+    /// tudo com carimbo anterior a este instante é resto. Guardado aqui (e não
+    /// recalculado depois) porque a varredura pode durar minutos — recalcular
+    /// no fim apagaria o que foi lido no começo.
+    pub comecou_em: i64,
 }
 
 /// Lê um disco e grava tudo no banco.
@@ -44,6 +51,11 @@ where
 {
     let letra = normalizar_letra(letra)?;
     let raiz = crate::gravacao::raiz_do_disco(&letra);
+
+    // Antes de qualquer gravação: o carimbo das linhas gravadas é maior que
+    // este número, e o das antigas é menor. É essa comparação que separa o que
+    // continua existindo do que sumiu do disco.
+    let comecou_em = agora_em_segundos();
 
     // Garante que o disco está no banco antes de gravar arquivos dele.
     let discos = gl_platform::listar();
@@ -93,7 +105,16 @@ where
         volume_id,
         gravados,
         resultado,
+        comecou_em,
     })
+}
+
+/// Agora, em segundos desde 1970 — o mesmo relógio que `strftime('%s','now')`.
+fn agora_em_segundos() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Lê uma pasta qualquer sem gravar nada (usado pelos testes e pela prévia).

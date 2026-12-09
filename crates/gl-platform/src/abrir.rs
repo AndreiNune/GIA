@@ -112,10 +112,37 @@ pub fn parametros_do_explorer(alvo: &Alvo) -> String {
 
 #[cfg(windows)]
 fn abrir_alvo(alvo: &Alvo) -> Result<()> {
-    // `ShellExecuteW`, e não `Command`: o `Command` requota o argumento
-    // inteiro quando ele tem espaço, o que poria `/select,` dentro das aspas.
-    // Ver `win::executar_explorer`.
-    super::win::executar_explorer(&parametros_do_explorer(alvo)).map_err(Error::Other)
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    // ## Por que `raw_arg` e não `arg`
+    //
+    // O Explorer **não** segue as regras de `CommandLineToArgvW`: ele lê a
+    // linha crua e procura `/select,` no começo. Já `Command::arg` aplica
+    // aquelas regras — argumento com espaço vai inteiro entre aspas:
+    //
+    //     queríamos:  /select,"C:\Users\Ana\Meu Drive\x.zip"
+    //     arg passou:  "/select,C:\Users\Ana\Meu Drive\x.zip"
+    //
+    // Com a aspa na posição 0 o Explorer não reconhece a chave, e o que ele
+    // faz com argumento que não entende é abrir a pasta padrão (Documentos).
+    // Foi exatamente o que aconteceu na primeira execução de verdade.
+    //
+    // `raw_arg` anexa o texto **sem cotação nem escape** — é o par correto
+    // para um programa que lê a linha crua. Estável desde o Rust 1.62.
+    //
+    // A alternativa era `ShellExecuteW` por FFI: mais uma feature do
+    // `windows-sys`, mais `unsafe`, e mais um nome de constante que muda entre
+    // versões — para fazer o que a biblioteca padrão já faz desde 1.62.
+    let mut cmd = Command::new("explorer.exe");
+    cmd.raw_arg(parametros_do_explorer(alvo));
+
+    // `explorer.exe` é programa de interface: devolve código de saída 1 mesmo
+    // quando abre normalmente. Por isso não há `wait` nem conferência de
+    // código — ela daria erro em toda abertura que deu certo.
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| Error::Other(format!("não foi possível abrir o Explorer: {e}")))
 }
 
 #[cfg(not(windows))]
@@ -268,24 +295,27 @@ mod tests {
     }
 
     #[test]
-    fn abrir_nao_volta_a_usar_command_para_o_explorer() {
-        // A regra que a correção protege: `Command` requota o argumento com
-        // espaço, e é isso que embrulhava o `/select,`. Se alguém voltar a
-        // usar `Command` aqui, o defeito volta inteiro.
-        let fonte = include_str!("win.rs");
+    fn abrir_usa_raw_arg_e_nunca_arg() {
+        // O `arg` requota o argumento com espaço e foi o que embrulhou o
+        // `/select,` — o Explorer recebeu `"/select,..."` e abriu Documentos.
+        //
+        // `raw_arg` anexa o texto sem cotação. Se alguém voltar a usar `arg`,
+        // o defeito volta inteiro e o teste de formato (`parametros_do_explorer`)
+        // **não** pega: ele estaria certo, e a entrega é que erra.
+        let fonte = include_str!("abrir.rs");
         let corpo = fonte
-            .split("pub fn executar_explorer")
+            .split("fn abrir_alvo")
             .nth(1)
-            .and_then(|t| t.split("fn to_wide").next())
-            .expect("corpo de executar_explorer");
+            .and_then(|t| t.split("#[cfg(not(windows))]").next())
+            .expect("corpo de abrir_alvo");
 
         assert!(
-            corpo.contains("ShellExecuteW"),
-            "executar_explorer devia falar com o shell, não com Command"
+            corpo.contains("raw_arg"),
+            "abrir_alvo precisa entregar a linha com raw_arg"
         );
         assert!(
-            !corpo.contains("Command::new"),
-            "executar_explorer voltou a usar Command, que requota o argumento"
+            !corpo.contains(".arg("),
+            "abrir_alvo voltou a usar .arg(), que requota o argumento"
         );
     }
 

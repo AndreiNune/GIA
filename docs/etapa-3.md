@@ -1143,17 +1143,37 @@ das duas: estava em assumir que eram a mesma.
 
 #### A correção
 
-`ShellExecuteW`, que recebe `lpParameters` como **texto cru**, sem requotar:
+`CommandExt::raw_arg`, que anexa o texto **sem cotação nem escape**:
 
 ```rust
-ShellExecuteW(null, "open", "explorer.exe", params, null, SW_SHOWNORMAL)
+use std::os::windows::process::CommandExt;
+
+cmd.raw_arg(parametros_do_explorer(alvo));
 ```
 
-A montagem de `params` é uma função pura (`parametros_do_explorer`) com quatro
-testes, porque é a parte que errou. O `SW_SHOWNORMAL` está escrito como `1` com
-comentário: usar a constante exigiria uma feature a mais e dependeria de um nome
-que mudou entre versões do `windows-sys` — e este código não compila fora do
-Windows para conferir.
+É o par correto para um programa que lê a linha crua, e é estável desde o Rust
+1.62 — o projeto já pede 1.76.
+
+A montagem da linha é uma função pura (`parametros_do_explorer`) com quatro
+testes, porque é a parte que errou. E um quinto teste guarda a decisão: se
+alguém trocar `raw_arg` por `arg`, o formato continua certo e a **entrega** é que
+volta a embrulhar tudo entre aspas — o defeito voltaria sem o teste de formato
+notar.
+
+#### Duas tentativas erradas antes desta
+
+1. **`ShellExecuteW` por FFI.** Parecia a resposta, e o `rustc` respondeu
+   `E0432: no ShellExecuteW in Win32::UI::Shell` — a função não está onde eu
+   supus no `windows-sys` 0.52. Mais uma feature, mais `unsafe`, mais um nome
+   de constante que muda entre versões.
+2. **`SHOpenFolderAndSelectItems`.** A API "certa" para o problema. Exigia
+   `ILFindLastID` + `ILRemoveLastID` + um ponteiro que vive dentro de outro —
+   três oportunidades de bug de memória em `unsafe` que não compila fora do
+   Windows.
+
+As duas foram para o lado de fora da biblioteca padrão quando a resposta estava
+**dentro** dela, desde 2021. O sintoma que me devia ter alertado: eu estava
+escrevendo `unsafe` para resolver um problema de aspas.
 
 #### O caminho errado que eu quase tomei
 

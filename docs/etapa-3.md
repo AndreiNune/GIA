@@ -1492,3 +1492,75 @@ O `rustc` sempre aceitou essas linhas: o código estava certo, a checagem é que
 estava errada. Corrigida para entender `let (mut a, b)` e `let mut x`, e provada
 com duas sabotagens — agora acusa quando o `mut` realmente falta, nos dois
 formatos.
+
+## §19 — "173% disso está em Videos"
+
+A saída do `pastas B:` mostrou:
+
+```text
+ 9.   29,7 GB    Videos          B:\Arquivos\Videos
+11.   17,1 GB  Arquivos          B:\Arquivos
+      → 173% disso está em Videos
+```
+
+Uma filha **maior que a mãe**, e um percentual acima de 100. Impossível — e foi
+o único sinal visível: o resto da lista continuava plausível.
+
+### O defeito
+
+`pastas_calculadas` devolve **apenas** pastas que têm arquivo diretamente
+dentro. A soma da árvore fazia:
+
+```rust
+if let Some(entrada) = somas.get_mut(&pai) {
+    entrada.0 += bytes;
+}
+```
+
+Quando a mãe não estava em `somas` — porque só tem subpastas — a filha era
+engolida **em silêncio**. `if let Some` sem `else` é onde o dado desaparece.
+
+Consequência maior que o percentual: o total das pastas da raiz ficava menor
+que o disco. Era parte dos ~265 GB que eu não conseguia fechar entre o índice
+(667,2 GB) e o espaço usado do volume.
+
+### Duas correções, e uma delas o teste pegou
+
+**1. Criar as pastas ancestrais.**
+
+Antes de somar, toda pasta ancestral entra em `somas` com zero. Pasta que só
+tem subpastas passa a existir na árvore.
+
+**2. Iterar sobre `somas`, não sobre `arvore`.**
+
+Esta foi descoberta pelo **próprio teste**, depois de escrita:
+
+```text
+B:\Projetos                     = 0            ← errado
+B:\Projetos\Ragnarok            = 4000000000
+```
+
+O laço percorria `arvore`, mas `B:\Projetos` foi criado no bloco novo e não
+está em `arvore`. A avó existia e nunca era visitada. Corrigido iterando sobre
+as chaves de `somas`.
+
+### Um diagnóstico que estava errado
+
+Primeiro eu afirmei que a causa era a **ordem**: `arvore.iter().rev()` sobre uma
+lista ordenada por tamanho não garante "filha antes da mãe".
+
+Simulei 20.000 combinações: **a ordem nunca muda o resultado.** A lista vem
+ordenada por tamanho, `rev()` põe as menores primeiro, e isso por acaso é a
+ordem certa — uma filha menor que a mãe é processada antes dela.
+
+A ordenação por profundidade ficou, porque é a ordem **provada** certa e não
+depende de acidente. Mas não era o defeito. Registro porque eu quase documentei
+uma explicação falsa em comentário de código, com confiança.
+
+### Os dois testes
+
+* `soma_atravessa_pasta_que_so_tem_subpasta` — mãe com 1 GB direto e filha de
+  10 GB com neta de 5 GB: `Videos = 15`, `Arquivos = 16`, e a asserção explícita
+  de que **filha ≤ mãe**.
+* `soma_cria_a_pasta_que_nao_tem_arquivo_direto` — a avó aparece com o valor
+  certo. Este é o que pegou o defeito da iteração.

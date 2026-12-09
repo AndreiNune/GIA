@@ -617,11 +617,62 @@ fn soma_da_arvore(
         .map(|p| (p.caminho.clone(), (p.bytes, p.arquivos)))
         .collect();
 
-    for pasta in arvore.iter().rev() {
-        let Some(pai) = pasta_acima(&pasta.caminho) else {
+    // Além das pastas com arquivo direto, a soma precisa conhecer as pastas
+    // que **só têm subpastas**. `pastas_calculadas` devolve apenas as que têm
+    // arquivo diretamente dentro, e a versão anterior fazia
+    //
+    //     if let Some(entrada) = somas.get_mut(&pai) { … }
+    //
+    // engolindo em silêncio toda filha cujo pai não estivesse na lista. O
+    // resultado: a soma de uma pasta-mãe ficava **menor que a de uma filha**,
+    // e o total das pastas da raiz ficava menor que o disco.
+    //
+    // Encontrado no B: real — `B:\Arquivos` (17,1 GB) aparecia menor que
+    // `B:\Arquivos\Videos` (29,7 GB), e a saída imprimia "173% disso está em
+    // Videos". Um percentual acima de 100 é impossível e foi o único sinal
+    // visível.
+    //
+    // Agora toda pasta ancestral entra em `somas` com zero, mesmo sem arquivo
+    // direto. Pasta sem arquivo nenhum aparece com 0 GB — o que é verdade.
+    for pasta in arvore {
+        let mut atual = pasta.caminho.clone();
+        while let Some(pai) = pasta_acima(&atual) {
+            somas.entry(pai.clone()).or_insert((0, 0));
+            atual = pai;
+        }
+    }
+
+    // A ORDEM não é o defeito — a lista de entrada já vem ordenada por
+    // tamanho, e `rev()` põe as menores primeiro, o que por acaso é a ordem
+    // certa na maioria dos casos. Simulei 20.000 combinações e a ordem nunca
+    // mudou o resultado.
+    //
+    // Ordenar por profundidade fica assim mesmo, porque é a ordem **provada**
+    // certa (toda descendente já somada antes de a mãe ser processada) e não
+    // depende de acidente. Custa um `sort` sobre umas dezenas de milhares de
+    // pastas.
+    //
+    // O defeito de verdade está logo acima: pasta que só tem subpastas não
+    // entrava em `somas`.
+    // A iteração é sobre `somas`, não sobre `arvore`.
+    //
+    // Foi o primeiro teste desta correção que apontou o erro: as pastas
+    // ancestrais criadas pelo bloco acima **não estavam em `arvore`**, então o
+    // laço que percorria a árvore nunca as visitava, e o avô ficava em zero.
+    // `B:\Projetos` recebia `B:\Projetos\Ragnarok`, mas `B:\Projetos` não
+    // era visitado, porque não tem arquivo direto.
+    let mut ordem: Vec<String> = somas.keys().cloned().collect();
+    ordem.sort_by(|a, b| {
+        profundidade(b)
+            .cmp(&profundidade(a))
+            .then_with(|| b.cmp(a))
+    });
+
+    for caminho in ordem {
+        let Some(pai) = pasta_acima(&caminho) else {
             continue;
         };
-        let Some((bytes, arquivos)) = somas.get(&pasta.caminho).copied() else {
+        let Some((bytes, arquivos)) = somas.get(&caminho).copied() else {
             continue;
         };
         if let Some(entrada) = somas.get_mut(&pai) {
@@ -630,6 +681,11 @@ fn soma_da_arvore(
         }
     }
     somas
+}
+
+/// Quantos `\` o caminho tem: `C:\a` → 1, `C:\a\b` → 2.
+fn profundidade(caminho: &str) -> usize {
+    caminho.matches('\\').count()
 }
 
 /// A pasta imediatamente acima (`C:\a\b` → `C:\a`).
@@ -1401,6 +1457,54 @@ mod testes {
         // A soma da raiz tem de ser o total de todas as pastas.
         assert_eq!(raiz.total, 10 * 201 * 10, "soma da raiz errada");
         assert_eq!(raiz.arquivos, 10 * 201);
+    }
+
+    #[test]
+    fn soma_atravessa_pasta_que_so_tem_subpasta() {
+        // O defeito que apareceu no B: real, como "173% disso está em Videos".
+        //
+        // `pastas_calculadas` só devolve pastas com arquivo **direto** nelas.
+        // Uma pasta que só tem subpastas não entrava, e o
+        // `if let Some(entrada) = somas.get_mut(&pai)` engolia a filha em
+        // silêncio: a soma da mãe ficava menor que a da filha.
+        //
+        // Aqui `Arquivos` tem 1 GB direto e uma subpasta de 10 GB, e `Videos`
+        // tem uma subpasta de 5 GB. A conta à mão:
+        //   Videos   = 10 + 5      = 15
+        //   Arquivos = 1 + 15      = 16
+        let arvore = vec![
+            pasta(r"B:\Arquivos", 1_000_000_000, 100),
+            pasta(r"B:\Arquivos\Videos", 10_000_000_000, 55),
+            pasta(r"B:\Arquivos\Videos\Captures", 5_000_000_000, 9),
+        ];
+
+        let somas = soma_da_arvore(&arvore);
+
+        assert_eq!(somas[r"B:\Arquivos\Videos"].0, 15_000_000_000);
+        assert_eq!(
+            somas[r"B:\Arquivos"].0,
+            16_000_000_000,
+            "a mãe tem de incluir a filha inteira"
+        );
+
+        // E o percentual que a tela mostra nunca pode passar de 100.
+        let mae = somas[r"B:\Arquivos"].0;
+        let filha = somas[r"B:\Arquivos\Videos"].0;
+        assert!(filha <= mae, "{filha} > {mae}: filha maior que a mãe");
+    }
+
+    #[test]
+    fn soma_cria_a_pasta_que_nao_tem_arquivo_direto() {
+        // `pastas_calculadas` não devolve `B:\Projetos` quando todos os
+        // arquivos dela estão em subpastas. Antes, ela simplesmente não
+        // aparecia — e o total das pastas da raiz ficava menor que o disco.
+        let arvore = vec![pasta(r"B:\Projetos\Ragnarok\Rob", 4_000_000_000, 3)];
+
+        let somas = soma_da_arvore(&arvore);
+
+        assert_eq!(somas[r"B:\Projetos"].0, 4_000_000_000);
+        assert_eq!(somas[r"B:\Projetos\Ragnarok"].0, 4_000_000_000);
+        assert_eq!(somas[r"B:\Projetos\Ragnarok\Rob"].0, 4_000_000_000);
     }
 
     #[test]

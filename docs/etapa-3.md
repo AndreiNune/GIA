@@ -571,3 +571,97 @@ arquivos que a leitura não alcançou por permissão.
 Isso não é um bug a consertar agora — é o programa passando a **mostrar o
 tamanho da própria ignorância**, que é diferente de preencher o número com um
 palpite.
+
+## §9 — "pastas do sistema: 208 MB" num disco com 40 GB de Windows
+
+A medição das pastas barradas estreou no disco real e produziu isto:
+
+```
+  Fora da leitura:
+       20,5 GB  pastas de dados de programas
+        6,1 GB  pastas na nuvem
+      208,2 MB  pastas do sistema
+      199,5 MB  pastas de cache de programas
+         27 GB  no total
+```
+
+`C:\Windows` tem **~42 GB**. A linha diz 208 MB. A pasta **não foi medida** —
+passa do limite de 40 GB — e o valor simplesmente não entrou na soma. A maior
+pasta do disco desapareceu em silêncio, e a lista ficou com cara de completa.
+
+Foi eu que pus o limite, na versão anterior deste mesmo dia, justificando:
+"acima disso a resposta honesta é não sei". Só que "não sei" virou "não
+aparece", e as duas coisas são muito diferentes.
+
+### O conserto
+
+`medir_pasta` passou a devolver três coisas em vez de `Option<u64>`:
+
+| | |
+|---|---|
+| `Tamanho(u64)` | medida |
+| `GrandeDemais` | passa do limite — **conta e aparece**, sem número |
+| `Nada` | vazia ou ilegível |
+
+E a saída ganhou a linha que faltava:
+
+```
+  Fora da leitura:
+       20,5 GB  pastas de dados de programas
+        6,1 GB  pastas na nuvem
+      208,2 MB  pastas do sistema
+      199,5 MB  pastas de cache de programas
+         27 GB  no total
+               1 pasta(s) grande(s) demais para medir (pastas do sistema)
+               — e é aí que está a maior parte do espaço
+```
+
+### A conta que ainda não fecha, e o que passou a ser dito
+
+`27 GB` medidos contra `224 GB` fora da leitura. A diferença **não é erro de
+conta**: `pagefile.sys`, `hiberfil.sys`, pontos de restauração e a área de
+sistema ocupam espaço que não aparece como arquivo nem em pasta. O `retrato`
+agora diz isso em vez de deixar o número solto:
+
+```
+  Fora da leitura: 224,2 GB (95%) — pastas que o Guilume não abre:
+   Windows, Program Files, dados de programas e nuvem.
+  Rode `guilume ler C:` para ver quanto desses 224,2 GB está em cada tipo
+   de pasta. O resto é pagefile, hibernação e área de sistema,
+   que nem o Explorer mostra como arquivo.
+```
+
+Além disso, a medição passou a desistir **sem alarme falso**: antes um erro de
+permissão no meio de `C:\Windows` devolvia um número parcial como se fosse o
+total. Agora devolve `Nada`.
+
+### Dois relógios que podiam apagar tudo
+
+A limpeza do §7 compara `lido_em < comecou_em`. O `comecou_em` vinha do
+`SystemTime` do processo; os carimbos vêm do `strftime('%s','now')` **do
+SQLite**. Duas fontes de tempo para uma comparação de ordem.
+
+Se divergirem — fuso, NTP acertando o relógio no meio de uma leitura de
+minutos, hora do Windows errada — a comparação inverte e a limpeza apaga o que
+acabou de ser gravado. O sintoma seria "li 8.004 arquivos e o banco ficou com
+0". Passou a usar `Db::agora_do_banco()`, que pergunta a hora à mesma fonte que
+escreve os carimbos. Uma fonte só torna a divergência impossível.
+
+### O susto que era o sistema funcionando
+
+A leitura reportou:
+
+```
+  307.644 arquivo(s) e 0 pasta(s) saíram do disco desde a última leitura
+```
+
+Parece catástrofe. É o §7 funcionando: `307.644 + 8.004 = 315.648`, exatamente
+o total da leitura anterior. Os 307 mil arquivos **não saíram do disco** —
+saíram do alcance da leitura, porque os commits desta etapa passaram a barrar
+`AppData` inteiro e caches de programa. As 44.430 pastas viraram 1.648 pela
+mesma razão.
+
+A mensagem estava errada para o caso. "Saíram do disco" descreve uma coisa; o
+que aconteceu foi "deixaram de ser lidos". Corrigido: o texto agora diz
+**"saíram do índice"** e, quando houve pastas puladas, avisa que parte disso
+continua no disco.

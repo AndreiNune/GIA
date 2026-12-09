@@ -287,11 +287,27 @@ fn ler(letra: &str) -> Result<()> {
     );
 
     if foram_arquivos > 0 || foram_pastas > 0 {
+        // Duas causas diferentes para o mesmo efeito, e a primeira versão
+        // dizia só a segunda:
+        //
+        //   * o arquivo foi apagado do disco;
+        //   * o arquivo continua lá, mas deixou de estar ao alcance da leitura
+        //     (regra nova passou a barrar `AppData`, por exemplo).
+        //
+        // Numa releitura depois de mexer nas regras, a segunda domina — e
+        // "307.644 arquivos saíram do disco" assusta sem motivo: eles estão
+        // todos lá. A mensagem separa as duas.
         println!(
-            "  {} arquivo(s) e {} pasta(s) saíram do disco desde a última leitura",
+            "  {} arquivo(s) e {} pasta(s) saíram do índice desde a última leitura",
             milhar(foram_arquivos),
             milhar(foram_pastas)
         );
+        if !resultado.resultado.puladas.is_empty() {
+            println!(
+                "  (inclui o que continua no disco mas passou a ficar fora do alcance\n\
+                 \x20 da leitura: veja as pastas puladas abaixo)"
+            );
+        }
     }
 
     // O que ficou de fora, com tamanho. Contar pastas não respondia a
@@ -304,6 +320,20 @@ fn ler(letra: &str) -> Result<()> {
         }
         let medido: u64 = pulados.iter().map(|(_, b)| b).sum();
         println!("    {:>10}  no total", format_size(medido));
+
+        // Pasta acima do limite não entra na soma. Dizer isso é obrigatório:
+        // sem esta linha, `C:\Windows` (42 GB) desaparecia e "pastas do
+        // sistema: 208 MB" parecia o total das pastas do sistema.
+        let grandes = &resultado.resultado.grandes_sem_medida;
+        for (motivo, quantas) in grandes {
+            println!(
+                "               {quantas} pasta(s) grande(s) demais para medir ({})",
+                motivo.descricao()
+            );
+        }
+        if !grandes.is_empty() {
+            println!("               — e é aí que está a maior parte do espaço");
+        }
     }
 
     for (motivo, quantidade) in &resultado.resultado.puladas {
@@ -848,12 +878,25 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         let lido = retrato.arvore.total;
         if usado > 0 && lido < usado {
             let fora = usado.saturating_sub(lido);
+            let porcento = (fora as f64 / usado as f64 * 100.0).round() as u64;
             println!(
-                "  Fora da leitura: {} ({}%) — Windows, Program Files e dados de programas,\n\
-                 \x20 que o Guilume não abre de propósito: não são seus para apagar.",
+                "  Fora da leitura: {} ({}%) — pastas que o Guilume não abre:\n\
+                 \x20 Windows, Program Files, dados de programas e nuvem.",
                 format_size(fora),
-                (fora as f64 / usado as f64 * 100.0).round() as u64
+                porcento
             );
+            // `fora` inclui pagefile, hiberfil, snapshots e tudo que a leitura
+            // não alcançou — não só as pastas barradas. Sem esta frase, a
+            // diferença entre "fora" e o que o `ler` mediu fica sem
+            // explicação e parece erro de conta.
+            if porcento >= 50 {
+                println!(
+                    "  Rode `guilume ler {letra}` para ver quanto desses {} está em cada tipo\n\
+                     \x20 de pasta. O resto é pagefile, hibernação e área de sistema,\n\
+                     \x20 que nem o Explorer mostra como arquivo.",
+                    format_size(fora)
+                );
+            }
         }
     }
     Ok(())

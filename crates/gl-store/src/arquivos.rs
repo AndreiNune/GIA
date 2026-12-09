@@ -752,6 +752,24 @@ fn garantir_pastas(
 }
 
 impl Db {
+    /// O "agora" do banco, em segundos desde 1970.
+    ///
+    /// Usar esta função em vez de `SystemTime` do processo não é preciosismo:
+    /// os carimbos `lido_em` são escritos por `strftime('%s','now')` **dentro
+    /// do SQLite**, e a limpeza compara com este número. Se as duas fontes
+    /// divergirem — fuso, NTP ajustando o relógio no meio de uma leitura de
+    /// minutos, hora do Windows errada — a comparação falha e a limpeza apaga
+    /// o que acabou de ser gravado.
+    ///
+    /// Uma fonte só torna a divergência impossível.
+    pub fn agora_do_banco(&self) -> Result<i64> {
+        self.conn_raw()
+            .query_row("SELECT strftime('%s','now')", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .map_err(erro)
+    }
+
     /// Apaga o que a leitura passada viu e esta não viu.
     ///
     /// Chamado no fim de uma leitura completa. Sem isso, arquivo apagado do

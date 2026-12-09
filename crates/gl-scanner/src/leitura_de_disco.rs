@@ -55,7 +55,14 @@ where
     // Antes de qualquer gravação: o carimbo das linhas gravadas é maior que
     // este número, e o das antigas é menor. É essa comparação que separa o que
     // continua existindo do que sumiu do disco.
-    let comecou_em = agora_em_segundos();
+    //
+    // O número vem do **próprio banco** (`strftime('%s','now')`), não do
+    // `SystemTime` do processo. Os dois deveriam dar o mesmo segundo, mas se
+    // divergirem — fuso, NTP ajustando o relógio no meio da leitura, Windows
+    // com hora trocada — a comparação `<` que a limpeza usa falha para o lado
+    // errado e apaga arquivos que acabaram de ser gravados. Uma fonte só
+    // elimina a possibilidade.
+    let comecou_em = db.agora_do_banco()?;
 
     // Garante que o disco está no banco antes de gravar arquivos dele.
     let discos = gl_platform::listar();
@@ -109,13 +116,6 @@ where
     })
 }
 
-/// Agora, em segundos desde 1970 — o mesmo relógio que `strftime('%s','now')`.
-fn agora_em_segundos() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
 
 /// Lê uma pasta qualquer sem gravar nada (usado pelos testes e pela prévia).
 pub fn ler_pasta(raiz: &Path, filtro: Filtro) -> Result<Vec<ArquivoNovo>> {

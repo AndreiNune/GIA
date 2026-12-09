@@ -103,6 +103,19 @@ struct Contagem {
     nuvem_bytes: Cell<u64>,
     outro_volume_bytes: Cell<u64>,
     sem_acesso_bytes: Cell<u64>,
+
+    // Quantas pastas eram grandes demais para medir, por motivo.
+    //
+    // Existe porque omitir isso é mentir por omissão: com limite de 40 GB,
+    // `C:\Windows` (~42 GB) não era medida e a linha "pastas do sistema"
+    // saía com 208 MB num disco com 40 GB de Windows. Melhor dizer "1 pasta
+    // grande demais para medir" que apresentar uma soma que parece completa.
+    sistema_grandes: Cell<u64>,
+    dados_de_programa_grandes: Cell<u64>,
+    cache_de_programa_grandes: Cell<u64>,
+    nuvem_grandes: Cell<u64>,
+    outro_volume_grandes: Cell<u64>,
+    sem_acesso_grandes: Cell<u64>,
 }
 
 /// Até este tamanho (em bytes) uma pasta barrada é medida para saber quanto
@@ -137,6 +150,40 @@ impl Contagem {
             MotivoDePular::SemAcesso => &self.sem_acesso_bytes,
         };
         campo.set(campo.get() + bytes);
+    }
+
+    /// Registra uma pasta que passou do limite de medição.
+    fn mais_grande_demais(&self, motivo: MotivoDePular) {
+        let campo = match motivo {
+            MotivoDePular::Sistema => &self.sistema_grandes,
+            MotivoDePular::DadosDePrograma => &self.dados_de_programa_grandes,
+            MotivoDePular::CacheDePrograma => &self.cache_de_programa_grandes,
+            MotivoDePular::Nuvem => &self.nuvem_grandes,
+            MotivoDePular::OutroVolume => &self.outro_volume_grandes,
+            MotivoDePular::SemAcesso => &self.sem_acesso_grandes,
+        };
+        campo.set(campo.get() + 1);
+    }
+
+    /// Pastas grandes demais para medir, por motivo.
+    fn grandes_por_motivo(&self) -> Vec<(MotivoDePular, u64)> {
+        [
+            (MotivoDePular::Sistema, self.sistema_grandes.get()),
+            (
+                MotivoDePular::DadosDePrograma,
+                self.dados_de_programa_grandes.get(),
+            ),
+            (
+                MotivoDePular::CacheDePrograma,
+                self.cache_de_programa_grandes.get(),
+            ),
+            (MotivoDePular::Nuvem, self.nuvem_grandes.get()),
+            (MotivoDePular::OutroVolume, self.outro_volume_grandes.get()),
+            (MotivoDePular::SemAcesso, self.sem_acesso_grandes.get()),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect()
     }
 
     fn para_vetor(&self) -> Vec<(MotivoDePular, u64)> {
@@ -196,6 +243,11 @@ pub struct Resultado {
     /// não responde. Pasta que passou de [`LIMITE_DE_MEDICAO`] não é medida e
     /// fica fora desta soma — ver `nao_medido`.
     pub bytes_pulados: Vec<(MotivoDePular, u64)>,
+    /// Pastas que passaram do limite de medição, por motivo.
+    ///
+    /// Elas **não** aparecem em `bytes_pulados` — não foram medidas. Sem esta
+    /// lista separada, a soma de `bytes_pulados` parece completa quando não é.
+    pub grandes_sem_medida: Vec<(MotivoDePular, u64)>,
 }
 
 impl Resultado {
@@ -375,8 +427,12 @@ impl Leitura {
         for (caminho, motivo) in barradas {
             progresso.medindo = caminho.display().to_string();
             ao_progredir(&progresso);
-            if let Some(bytes) = medir_pasta(&caminho, |_| {}) {
-                puladas.mais_bytes(motivo, bytes);
+            match medir_pasta(&caminho, |_| {}) {
+                Medida::Tamanho(bytes) => puladas.mais_bytes(motivo, bytes),
+                // Conta a pasta como "enorme" — entra na lista pelo nome, sem
+                // número. Ver `bytes_grandes_demais`.
+                Medida::GrandeDemais => puladas.mais_grande_demais(motivo),
+                Medida::Nada => {}
             }
         }
         progresso.medindo.clear();
@@ -389,6 +445,7 @@ impl Leitura {
             duracao: inicio.elapsed(),
             puladas: puladas.para_vetor(),
             bytes_pulados: puladas.bytes_por_motivo(),
+            grandes_sem_medida: puladas.grandes_por_motivo(),
         })
     }
 
@@ -443,11 +500,26 @@ impl Leitura {
 ///
 /// Devolve `None` também para pasta vazia: somar zero é o mesmo que não medir,
 /// e assim a lista não enche de motivo com 0 B.
-fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Option<u64> {
+/// Resultado da medição de uma pasta barrada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Medida {
+    /// Quanto ocupa.
+    Tamanho(u64),
+    /// Não foi medida porque passa do limite. O valor **não** é zero nem
+    /// desconhecido: é grande, e omitir isso foi o defeito que fez a linha
+    /// "pastas do sistema: 208 MB" aparecer num disco com 40 GB de Windows.
+    GrandeDemais,
+    /// Vazia ou ilegível: não entra na lista.
+    Nada,
+}
+
+fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Medida {
     let mut total = 0u64;
     let mut vistos = 0usize;
     for entrada in WalkDir::new(raiz).follow_links(false).into_iter() {
-        let entrada = entrada.ok()?;
+        let Ok(entrada) = entrada else {
+            return Medida::Nada; // permissão, sumiu no meio: parcial não serve
+        };
         vistos += 1;
         // Sem este aviso, medir `C:\Windows` parece travamento: a tela de
         // progresso para de andar enquanto a varredura continua. Foi esse
@@ -456,14 +528,24 @@ fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Option<u64> 
             ao_progredir(vistos);
         }
         if entrada.file_type().is_file() {
-            let tamanho = entrada.metadata().ok()?.len();
-            total = total.saturating_add(tamanho);
+            let Ok(meta) = entrada.metadata() else {
+                return Medida::Nada;
+            };
+            total = total.saturating_add(meta.len());
             if total > LIMITE_DE_MEDICAO {
-                return None; // grande demais para medir: melhor "não sei"
+                // Grande demais para medir. Isto **não** é "não tem tamanho":
+                // é "tem, e é enorme". Quem chama precisa mostrar a pasta na
+                // lista, senão `C:\Windows` some e "pastas do sistema" sai
+                // com 208 MB num disco com 40 GB de Windows.
+                return Medida::GrandeDemais;
             }
         }
     }
-    (total > 0).then_some(total)
+    if total > 0 {
+        Medida::Tamanho(total)
+    } else {
+        Medida::Nada
+    }
 }
 
 /// Monta o registro do arquivo a partir de metadados **já lidos**.
@@ -666,8 +748,53 @@ mod tests {
 
         assert_eq!(
             medir_pasta(&pasta, |_| {}),
-            None,
-            "pasta acima do limite deve devolver None, e não o número parcial"
+            Medida::GrandeDemais,
+            "pasta acima do limite: dizer que é grande, não sumir"
+        );
+    }
+
+    #[test]
+    fn pasta_grande_demais_aparece_na_lista_em_vez_de_sumir() {
+        // O defeito real: com limite de 40 GB, `C:\Windows` (~42 GB) não era
+        // medida e simplesmente não entrava na lista. A saída dizia
+        //
+        //   pastas do sistema   208,2 MB
+        //
+        // num disco com 40 GB de Windows. A maior pasta do disco sumia em
+        // silêncio, e a soma parecia completa.
+        //
+        // O teste exige as duas coisas: a pasta entra na contagem de "grande
+        // demais", e a soma de bytes **não** a inclui.
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        fs::write(raiz.join("foto.jpg"), vec![0u8; 2048]).unwrap();
+
+        fs::create_dir(raiz.join("AppData")).unwrap();
+        // Um arquivo esparso acima do limite, sem gravar 40 GB.
+        let gigante = raiz.join("AppData").join("grande.bin");
+        let f = fs::File::create(&gigante).unwrap();
+        f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();
+        drop(f);
+        // Arquivo pequeno na mesma pasta barrada, para a soma ter o que somar.
+        fs::write(raiz.join("AppData").join("pequeno.txt"), vec![0u8; 100]).unwrap();
+
+        let leitura = Leitura::nova(raiz, filtro_barrando_appdata(raiz))
+            .com_intervalo_de_aviso(Duration::ZERO);
+        let r = leitura.executar(|_| {}).unwrap();
+
+        let grandes: u64 = r
+            .grandes_sem_medida
+            .iter()
+            .filter(|(m, _)| *m == MotivoDePular::DadosDePrograma)
+            .map(|(_, n)| *n)
+            .sum();
+        assert_eq!(grandes, 1, "AppData passou do limite e tem de aparecer");
+
+        // E, como não foi medida, não pode estar na soma de bytes.
+        let medido: u64 = r.bytes_pulados.iter().map(|(_, b)| b).sum();
+        assert!(
+            medido < LIMITE_DE_MEDICAO,
+            "a soma não pode incluir a pasta que não foi medida"
         );
     }
 
@@ -678,7 +805,7 @@ mod tests {
         let vazia = dir.path().join("vazia");
         fs::create_dir(&vazia).unwrap();
 
-        assert_eq!(medir_pasta(&vazia, |_| {}), None);
+        assert_eq!(medir_pasta(&vazia, |_| {}), Medida::Nada);
     }
 
     #[test]

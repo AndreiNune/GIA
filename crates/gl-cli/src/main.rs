@@ -731,7 +731,9 @@ fn retrato(letra: &str, destino: Option<&str>) -> Result<()> {
         medido_agora.map(|v| (v.total, v.livre)),
         (disco.total, disco.livre),
         db.quando_foi_medido(&letra)?.unwrap_or(0),
-        agora() / 1000,
+        // `agora()` devolve milissegundos em `u64`; `visto_em` é segundos em
+        // `i64` (o mesmo tipo da coluna, que pode ser 0 = "não sei").
+        (agora() / 1000) as i64,
     );
 
     let retrato = Retrato {

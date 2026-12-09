@@ -1207,3 +1207,92 @@ isso depende do Explorer e só se vê olhando a janela. Fica registrado como
 
 A casca (`raw_arg` + `spawn`) só roda no Windows e não tem teste. O que está
 provado é a montagem da linha, que é onde o erro estava.
+
+## §16 — O motivo que ninguém produzia
+
+Antes de ler o `B:` (931 GB), uma varredura do código encontrou isto:
+
+```rust
+MotivoDePular::OutroVolume => "atalhos para outro disco",
+```
+
+`OutroVolume` **existia, era somado no resumo, era impresso na linha de
+"fora da leitura"** — e nenhuma linha do programa o produzia. Rodei o grep: as
+únicas referências eram as três que copiavam o contador para o resumo.
+
+### Primeiro eu errei o diagnóstico
+
+Afirmei que isso fazia o resumo dizer "0 atalhos para outro disco" e mentir.
+**Não faz.** Todas as listas do resumo terminam em `.filter(|(_, n)| *n > 0)`,
+então um motivo sem ocorrência nunca aparece. A linha não mente: ela
+simplesmente não existe.
+
+O defeito real é mais estreito:
+
+> Pastas que o `walkdir` pula por serem link (símbolo ou junção) **desaparecem
+> sem aparecer em nenhuma linha**: não contam como sistema, nem como cache, nem
+> como sem acesso, nem como nada.
+
+### Segundo eu errei o mecanismo
+
+Afirmei que `follow_links(false)` não impede atravessar uma junção do Windows.
+**Está errado.** Em Rust, `FileType::is_symlink` é verdadeiro tanto para symlink
+quanto para junção, e o `walkdir` usa exatamente isso:
+
+```rust
+let is_normal_dir = !dent.file_type().is_symlink() && dent.is_dir();
+```
+
+A junção é pulada corretamente. Quem tem o problema de atravessar é Python
+(`os.path.islink` é falso para junção) — foi por isso que a pesquisa encheu de
+issues de Python e nenhuma de Rust.
+
+### O que faltava
+
+Uma linha no `filter_entry`, que é chamado para a entrada **antes** de ela ser
+descartada:
+
+```rust
+if e.path_is_symlink() {
+    puladas.mais(MotivoDePular::OutroVolume);
+    barradas.borrow_mut().push((e.path().to_path_buf(), MotivoDePular::OutroVolume));
+    return false;
+}
+```
+
+`path_is_symlink` não depende de `follow_links` — é propriedade da entrada, não
+do alvo. E o `barradas` já alimenta a segunda passada que mede o tamanho, então
+o resumo passa a dizer **quanto** o atalho esconde, não só que existe.
+
+### Por que isso importa no B:
+
+No C: foram 1.390 pastas e 11,7 GB: nenhuma junção relevante. O B: tem 656 GB
+de projeto — é onde ficam `bazel-out`, `node_modules` linkado e pasta apontando
+para outro disco. Se houver vinte, o resumo passa a dizer vinte.
+
+### O teste, e os dois defeitos dele
+
+O teste cria duas pastas temporárias separadas: `lido/` (a raiz) e `fora/alvo`
+(o alvo do link). Então verifica quatro coisas: o link foi contado em
+`OutroVolume`, não foi contado em nenhum outro motivo, o conteúdo do alvo ficou
+fora de `bytes`, e o tamanho do que ficou fora foi medido.
+
+Duas versões erradas antes desta:
+
+1. **Uma função com dois blocos `#[cfg]` dentro.** Não compila: os dois blocos
+   viram expressões em sequência e a função deixa de devolver `bool`. Virou
+   duas funções completas, uma por sistema — mesmo padrão do `abrir_alvo`.
+2. **O alvo do link dentro da raiz.** Aí o `dentro.txt` era lido de qualquer
+   jeito, pelo caminho real, e `assert_eq!(r.bytes, 100)` falharia com 5100. O
+   alvo tinha de ficar fora para o assert significar algo.
+
+O segundo foi pego simulando o teste em Python antes de mandar — a mesma
+simulação que pegou o `saturating_sub` do `abrir`.
+
+### Se o link não puder ser criado
+
+No Windows sem Modo de Desenvolvedor, `symlink_dir` falha. O teste imprime um
+aviso e **retorna sem falhar**. Pular é honesto; passar em silêncio fingindo
+que testou, não. Fica registrado que no seu Windows este teste pode não exercer
+nada na primeira execução — e nesse caso o defeito continua sem prova até você
+ligar o Modo de Desenvolvedor.

@@ -342,6 +342,32 @@ impl Leitura {
             .min_depth(1)
             .into_iter()
             .filter_entry(|e| {
+                // Link (simbólico ou junção do Windows) é contado **antes** de
+                // qualquer outra pergunta.
+                //
+                // O `walkdir` já não desce nele — `follow_links(false)` faz
+                // `!dent.file_type().is_symlink() && dent.is_dir()` ser falso,
+                // e em Rust uma junção do Windows é reportada como symlink. O
+                // arquivo não entra no índice, e isso sempre esteve certo.
+                //
+                // O que faltava era **dizer que ficou de fora**. Sem esta
+                // linha, uma pasta `bazel-out` ou um `node_modules` linkado
+                // desapareciam sem aparecer em nenhuma linha do resumo: não
+                // contavam como sistema, nem como cache, nem como sem acesso,
+                // nem como nada. O `MotivoDePular::OutroVolume` existia desde
+                // o começo, era somado no resumo — e nenhum código o produzia.
+                //
+                // `path_is_symlink` não depende de `follow_links`: é a
+                // propriedade da entrada, não do alvo. E o `filter_entry` é
+                // chamado para a entrada mesmo quando ela não vai ser
+                // percorrida, então é aqui que dá para contá-la.
+                if e.path_is_symlink() {
+                    puladas.mais(MotivoDePular::OutroVolume);
+                    barradas
+                        .borrow_mut()
+                        .push((e.path().to_path_buf(), MotivoDePular::OutroVolume));
+                    return false;
+                }
                 if !e.file_type().is_dir() {
                     return true; // arquivo nunca é barrado aqui
                 }
@@ -714,6 +740,122 @@ mod tests {
             r.puladas_por(MotivoDePular::DadosDePrograma),
             1,
             "a pasta barrada precisa aparecer no resumo"
+        );
+    }
+
+    /// Cria um link simbólico de diretório dentro de `pai` apontando para
+    /// `alvo`. Devolve `false` quando o sistema não deixa criar link — no
+    /// Windows sem privilégio de administrador isso é o normal.
+    // Duas definições da mesma função, uma por sistema — o mesmo padrão do
+    // `abrir_alvo` em `gl-platform`.
+    //
+    // A primeira versão era **uma** função com dois blocos `#[cfg]` dentro.
+    // Não compila: os dois blocos viram expressões em sequência, e a que
+    // sobra não devolve `bool`. Bloco `cfg` solto dentro de função é sempre
+    // essa armadilha.
+    #[cfg(unix)]
+    fn tentar_link(pai: &std::path::Path, alvo: &std::path::Path) -> bool {
+        std::os::unix::fs::symlink(alvo, pai).is_ok()
+    }
+
+    #[cfg(windows)]
+    fn tentar_link(pai: &std::path::Path, alvo: &std::path::Path) -> bool {
+        // No Windows, `symlink_dir` exige privilégio (Modo de Desenvolvedor ou
+        // administrador). Quando falha, o teste se pula — ver o `eprintln` no
+        // corpo do teste.
+        std::os::windows::fs::symlink_dir(alvo, pai).is_ok()
+    }
+
+    #[test]
+    fn link_e_contado_como_outro_volume_e_nao_como_pasta_do_sistema() {
+        // O defeito: `MotivoDePular::OutroVolume` existia, era somado no
+        // resumo e **nenhum código o produzia**. Uma junção do Windows (ou
+        // symlink) era pulada em silêncio pelo `walkdir` e não aparecia em
+        // linha nenhuma: não contava como sistema, nem como cache, nem como
+        // sem acesso, nem como nada.
+        //
+        // O arquivo sempre esteve fora do índice — o que faltava era dizer que
+        // ficou de fora.
+        //
+        // Consequência prática no disco B: (931 GB, cheio de projeto): 20
+        // junções de build e o resumo não mencionava nenhuma.
+        // Duas pastas temporárias **separadas**: a raiz que será lida e a pasta
+        // que o link aponta.
+        //
+        // Na primeira versão o alvo ficava *dentro* da raiz — e então o
+        // `dentro.txt` era lido de qualquer jeito, pelo caminho real, e o
+        // teste media outra coisa. Alvo fora é o que torna o assert
+        // significativo: se `r.bytes` for 100, a leitura comprovadamente não
+        // entrou no link.
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path().join("lido");
+        let fora = dir.path().join("fora");
+        fs::create_dir(&raiz).unwrap();
+        fs::create_dir(&fora).unwrap();
+
+        // Um arquivo normal, para a leitura ter o que contar.
+        fs::write(raiz.join("normal.txt"), vec![0u8; 100]).unwrap();
+
+        // O alvo, com conteúdo. Se a leitura entrasse no link, este arquivo
+        // apareceria no índice e nos bytes.
+        let alvo = fora.join("alvo");
+        fs::create_dir(&alvo).unwrap();
+        fs::write(alvo.join("dentro.txt"), vec![0u8; 5000]).unwrap();
+
+        if !tentar_link(&raiz.join("atalho"), &alvo) {
+            // Sem permissão para criar link (Windows comum): o teste não pode
+            // provar nada. Pular é honesto; passar em silêncio fingindo que
+            // testou, não.
+            eprintln!("link não pôde ser criado neste sistema; teste pulado");
+            return;
+        }
+
+        let leitura = Leitura::nova(&raiz, Filtro::default())
+            .com_intervalo_de_aviso(Duration::ZERO);
+        let r = leitura.executar(|_| {}).unwrap();
+
+        // 1. O link foi contado, e no motivo certo.
+        let quantos = r
+            .puladas
+            .iter()
+            .find(|(m, _)| *m == MotivoDePular::OutroVolume)
+            .map(|(_, n)| *n);
+        assert_eq!(
+            quantos,
+            Some(1),
+            "o link tinha de entrar em OutroVolume; puladas: {:?}",
+            r.puladas
+        );
+
+        // 2. E não foi contado como outra coisa.
+        for motivo in [
+            MotivoDePular::Sistema,
+            MotivoDePular::DadosDePrograma,
+            MotivoDePular::CacheDePrograma,
+            MotivoDePular::Nuvem,
+            MotivoDePular::SemAcesso,
+        ] {
+            assert!(
+                !r.puladas.iter().any(|(m, _)| *m == motivo),
+                "o link não pode ser contado como {motivo:?}"
+            );
+        }
+
+        // 3. O conteúdo do alvo ficou FORA dos bytes lidos. Isto é o que o
+        //    link protege: sem ele, o mesmo arquivo seria contado duas vezes
+        //    (uma pelo caminho real, outra pelo atalho).
+        assert_eq!(r.bytes, 100, "só normal.txt; o alvo não pode ser somado");
+
+        // 4. E o tamanho do que ficou fora foi medido.
+        let bytes = r
+            .bytes_pulados
+            .iter()
+            .find(|(m, _)| *m == MotivoDePular::OutroVolume)
+            .map(|(_, b)| *b);
+        assert_eq!(
+            bytes,
+            Some(5000),
+            "o resumo precisa dizer quanto o atalho esconde; veio {bytes:?}"
         );
     }
 

@@ -542,6 +542,39 @@ fn abrir(letra: &str, numero: usize, tudo: bool) -> Result<()> {
     Ok(())
 }
 
+/// Quantos níveis de recuo uma pasta merece **dentro da lista que está sendo
+/// mostrada**.
+///
+/// A versão anterior usava `profundidade − nível_base`, ou seja, a distância
+/// até a raiz do **disco**. Numa lista truncada isso mente: `B:\GAMEPASS\…`
+/// saía com um nível de recuo e aparecia logo abaixo de `SteamLibrary`, como se
+/// fosse filha dela. Não é — o pai `GAMEPASS` simplesmente não estava entre as
+/// 15 maiores.
+///
+/// A conta certa é sobre a lista: conta quantos ancestrais **aparecem** nela. Se
+/// o pai não aparece, a pasta é raiz da árvore mostrada e não recua. Assim o
+/// recuo nunca sugere uma relação que a lista não mostra.
+///
+/// Recebe o conjunto dos caminhos mostrados e devolve o recuo; é função pura
+/// para poder ser testada sem banco e sem disco.
+fn recuo_no_mostrado(caminho: &str, mostrados: &std::collections::HashSet<String>) -> usize {
+    let mut nivel = 0;
+    let mut atual = caminho.to_string();
+    while let Some(pai) = pasta_acima(&atual) {
+        if mostrados.contains(&pai) {
+            nivel += 1;
+            atual = pai;
+        } else {
+            // Pai ausente interrompe: o que estiver acima dele também não está
+            // sendo mostrado, e continuar subindo inventaria níveis.
+            break;
+        }
+    }
+    // Teto só para o texto não virar uma escada: a árvore real do Windows tem
+    // caminhos de 8, 10 níveis, e a lista mostra 15 linhas.
+    nivel.min(6)
+}
+
 fn pastas(letra: &str, quantas: usize) -> Result<()> {
     let db = abrir_banco()?;
     let letra = gl_scanner::normalizar_letra(letra)?;
@@ -603,19 +636,14 @@ fn pastas(letra: &str, quantas: usize) -> Result<()> {
     lista.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     lista.truncate(quantas);
 
-    // Nível da pasta menos funda entre as mostradas: é a régua da indentação.
-    let nivel_base = lista
-        .iter()
-        .map(|(c, _, _)| c.matches('\\').count())
-        .min()
-        .unwrap_or(0);
+    // O recuo é medido contra a lista, não contra o disco — ver
+    // `recuo_no_mostrado` para o motivo.
+    let mostrados: std::collections::HashSet<String> =
+        lista.iter().map(|(c, _, _)| c.clone()).collect();
 
     println!("Pastas que mais ocupam espaço em {letra}\n");
     for (i, (caminho, bytes, arquivos)) in lista.iter().enumerate() {
-        // Indentação **relativa ao primeiro da lista**, não ao disco: caminhos
-        // como `C:\\Users\\dre in\\Saved Games\\My Games\\Warface` são fundos por
-        // natureza e, contados do disco, empurrariam tudo para a direita.
-        let profundidade = caminho.matches('\\').count().saturating_sub(nivel_base);
+        let profundidade = recuo_no_mostrado(caminho, &mostrados);
         println!(
             "  {:>2}. {:>9}  {}{}",
             i + 1,
@@ -1536,6 +1564,65 @@ mod testes {
         // A soma da raiz tem de ser o total de todas as pastas.
         assert_eq!(raiz.total, 10 * 201 * 10, "soma da raiz errada");
         assert_eq!(raiz.arquivos, 10 * 201);
+    }
+
+    #[test]
+    fn recuo_nao_empurra_pasta_para_dentro_de_outra_que_nao_e_a_mae() {
+        // Caso real do `pastas B: 15`. A lista não inclui `B:\GAMEPASS`,
+        // porque ele não está entre as 15 maiores. A versão antiga calculava o
+        // recuo pela profundidade no disco, então `Warhammer` (2 barras) saía
+        // logo abaixo de `SteamLibrary`, como se fosse filha dela:
+        //
+        //   2.  144,0 GB  SteamLibrary
+        //   4.  111,8 GB    Warhammer 40,000- Darktide     ← mentira
+        //
+        // Não é filha. O recuo agora conta só ancestrais que **aparecem** na
+        // lista, e como `GAMEPASS` não aparece, `Warhammer` não recua.
+        let mostrados: std::collections::HashSet<String> = [
+            r"B:\SteamLibrary",
+            r"B:\SteamLibrary\steamapps",
+            r"B:\GAMEPASS\Warhammer 40,000- Darktide",
+            r"B:\GAMEPASS\Warhammer 40,000- Darktide\Content",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        // `steamapps` é filha de algo que está na lista: recua 1.
+        assert_eq!(recuo_no_mostrado(r"B:\SteamLibrary\steamapps", &mostrados), 1);
+
+        // `Warhammer` não: o pai `B:\GAMEPASS` não está na lista.
+        assert_eq!(
+            recuo_no_mostrado(r"B:\GAMEPASS\Warhammer 40,000- Darktide", &mostrados),
+            0,
+            "sem o pai na lista, a pasta é raiz do que se mostra"
+        );
+
+        // E a neta recua 1, não 2: o recuo conta a partir da raiz mostrada.
+        assert_eq!(
+            recuo_no_mostrado(
+                r"B:\GAMEPASS\Warhammer 40,000- Darktide\Content",
+                &mostrados
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn recuo_para_de_subir_quando_o_pai_some() {
+        // Se um nível do meio falta, continuar subindo inventaria níveis para
+        // uma árvore que a lista não mostra.
+        //
+        //   B:\A\B\C\D  com apenas `B:\A` na lista
+        //
+        // `B:\A\B` não aparece, então nada acima dele conta como pai visível
+        // de `C`/`D`: o recuo tem de ser 0, e não 1.
+        let mostrados: std::collections::HashSet<String> =
+            [r"B:\A"].iter().map(|s| s.to_string()).collect();
+
+        assert_eq!(recuo_no_mostrado(r"B:\A\B\C\D", &mostrados), 0);
+        // E o que está na lista, com o pai na lista, recua normalmente.
+        assert_eq!(recuo_no_mostrado(r"B:\A", &mostrados), 0);
     }
 
     #[test]

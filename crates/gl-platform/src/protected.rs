@@ -886,9 +886,24 @@ mod tests {
         for ferramenta in [r".vscode\extensions\x\bin\codex.exe", r".cargo\bin\cargo.exe"] {
             let caminho = perfil.join(ferramenta);
             let p = verificar(&caminho, None);
+            // O que este teste garante é **estar protegido**, não a categoria.
+            //
+            // Ele afirmava `Perfil`, e isso passou a falhar quando
+            // `CACHE_DE_FERRAMENTA` foi corrigida para `Ferramenta` — que é a
+            // categoria certa para estas pastas (§20). Prender o teste à
+            // categoria foi meu erro: o defeito original era o arquivo
+            // `codex.exe` **aparecer na lista**, e é isso que precisa ficar
+            // travado.
+            //
+            // `Ferramenta` continua sendo "não é da pessoa": `e_livre()` é
+            // falso e o scanner pula com `MotivoDePular::CacheDePrograma`.
             assert!(
-                matches!(p, Protecao::Perfil(_)),
+                !p.e_livre(),
                 "{ferramenta} deveria ser protegida, veio {p:?}"
+            );
+            assert!(
+                matches!(p, Protecao::Ferramenta(_) | Protecao::Perfil(_)),
+                "{ferramenta}: categoria inesperada {p:?}"
             );
         }
 

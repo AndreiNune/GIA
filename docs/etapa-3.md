@@ -1667,3 +1667,51 @@ negativo viraria zero em silêncio.
 
 `conta_do_disco` é função pura, testada com os números reais do B: e com os dois
 casos de borda (soma maior que o usado; `livre > total`).
+
+## §22 — a indentação inventava hierarquia
+
+Depois da correção do §19, o `pastas B: 15` passou a mostrar números coerentes
+(`Arquivos` 38,6 GB > `Videos`, `Downloads` 166,2 GB = Ubuntu 97,3 +
+Portabilidade 57,0 + ~11,9 soltos). Mas a **leitura** da lista enganava:
+
+```text
+   2.  144 GB  SteamLibrary
+   4.  111,8 GB    Warhammer 40,000- Darktide
+```
+
+`Warhammer` aparece recuada dentro de `SteamLibrary`. **Não é filha dela** — está
+em `B:\GAMEPASS\Warhammer 40,000- Darktide`. O pai `GAMEPASS` não está entre as
+15 maiores, então não aparece na lista; e a indentação, calculada pela
+profundidade até a raiz do disco, recuou a pasta mesmo assim.
+
+O recuo sugeria uma árvore que a lista não mostra. Mesma classe do "173%": um
+número/texto plausível que afirma algo falso.
+
+### A correção
+
+`recuo_no_mostrado(caminho, mostrados)` conta **quantos ancestrais aparecem na
+lista**, e para de subir no primeiro que não aparece. Sem o pai visível, a pasta
+é raiz do que se está mostrando e não recua.
+
+```text
+   2.  144 GB  SteamLibrary
+   4.  111,8 GB  Warhammer 40,000- Darktide     ← sem recuo
+```
+
+O caminho completo continua impresso abaixo de cada linha, então a informação
+não se perde — só deixa de ser insinuada errado.
+
+### O teste que passou a falhar
+
+`cache_de_ferramenta_no_perfil_e_protegido_mesmo_sem_perfil` afirmava
+`Protecao::Perfil` para `.vscode\extensions\…\codex.exe`. Depois do §20 virou
+`Ferramenta`, e o teste quebrou.
+
+O teste estava certo em espírito e preso ao detalhe errado: o defeito original
+era o `codex.exe` **aparecer na lista**, e isso depende de `!p.e_livre()`, não da
+categoria. Agora ele assere `!e_livre()` e aceita `Perfil | Ferramenta`.
+
+Vale registrar por que isso passou no meu ambiente e falhou no Windows:
+`verificar(caminho, None)` resolve o perfil do sistema no topo da função. No
+sandbox `pasta_do_usuario()` devolve `None`, o teste dava `return` cedo e **nunca
+exercitava** o código. Só o Windows o executou.

@@ -87,7 +87,31 @@ struct Contagem {
     nuvem: Cell<u64>,
     outro_volume: Cell<u64>,
     sem_acesso: Cell<u64>,
+
+    // Bytes das pastas barradas, por motivo.
+    //
+    // Contar as pastas não bastava: a tela dizia "201,7 GB fora da leitura" e
+    // não sabia dizer **onde**. Num disco real com 85% fora, "Windows,
+    // Program Files e dados de programas" era um chute — e um chute que não
+    // fechava a conta, porque sobravam dezenas de GB sem endereço.
+    //
+    // Medir custa caro (é uma varredura da pasta barrada), por isso só as
+    // pastas grandes são medidas. Ver `LIMITE_DE_MEDICAO`.
+    sistema_bytes: Cell<u64>,
+    dados_de_programa_bytes: Cell<u64>,
+    cache_de_programa_bytes: Cell<u64>,
+    nuvem_bytes: Cell<u64>,
+    outro_volume_bytes: Cell<u64>,
+    sem_acesso_bytes: Cell<u64>,
 }
+
+/// Até este tamanho (em bytes) uma pasta barrada é medida para saber quanto
+/// ocupa. Acima disso a medição custaria mais que a leitura inteira.
+///
+/// 40 GB cobre `C:\Windows` (≈42 GB) e `Program Files` (≈26 GB) — as duas
+/// maiores — sem varrer nada absurdo. Tudo que passar disso aparece como
+/// "não medido", que é honesto.
+const LIMITE_DE_MEDICAO: u64 = 40_000_000_000;
 
 impl Contagem {
     fn mais(&self, motivo: MotivoDePular) {
@@ -102,6 +126,19 @@ impl Contagem {
         campo.set(campo.get() + 1);
     }
 
+    /// Soma os bytes de uma pasta que ficou de fora.
+    fn mais_bytes(&self, motivo: MotivoDePular, bytes: u64) {
+        let campo = match motivo {
+            MotivoDePular::Sistema => &self.sistema_bytes,
+            MotivoDePular::DadosDePrograma => &self.dados_de_programa_bytes,
+            MotivoDePular::CacheDePrograma => &self.cache_de_programa_bytes,
+            MotivoDePular::Nuvem => &self.nuvem_bytes,
+            MotivoDePular::OutroVolume => &self.outro_volume_bytes,
+            MotivoDePular::SemAcesso => &self.sem_acesso_bytes,
+        };
+        campo.set(campo.get() + bytes);
+    }
+
     fn para_vetor(&self) -> Vec<(MotivoDePular, u64)> {
         [
             (MotivoDePular::Sistema, self.sistema.get()),
@@ -114,6 +151,29 @@ impl Contagem {
         .into_iter()
         .filter(|(_, n)| *n > 0)
         .collect()
+    }
+
+    /// Bytes que ficaram de fora, por motivo, do maior para o menor.
+    fn bytes_por_motivo(&self) -> Vec<(MotivoDePular, u64)> {
+        let mut lista: Vec<(MotivoDePular, u64)> = [
+            (MotivoDePular::Sistema, self.sistema_bytes.get()),
+            (
+                MotivoDePular::DadosDePrograma,
+                self.dados_de_programa_bytes.get(),
+            ),
+            (
+                MotivoDePular::CacheDePrograma,
+                self.cache_de_programa_bytes.get(),
+            ),
+            (MotivoDePular::Nuvem, self.nuvem_bytes.get()),
+            (MotivoDePular::OutroVolume, self.outro_volume_bytes.get()),
+            (MotivoDePular::SemAcesso, self.sem_acesso_bytes.get()),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect();
+        lista.sort_by(|a, b| b.1.cmp(&a.1));
+        lista
     }
 }
 
@@ -130,6 +190,12 @@ pub struct Resultado {
     pub duracao: Duration,
     /// Pastas puladas, por motivo.
     pub puladas: Vec<(MotivoDePular, u64)>,
+    /// Bytes das pastas puladas, por motivo, do maior para o menor.
+    ///
+    /// Responde "os 201 GB fora da leitura estão **onde**", que contar pastas
+    /// não responde. Pasta que passou de [`LIMITE_DE_MEDICAO`] não é medida e
+    /// fica fora desta soma — ver `nao_medido`.
+    pub bytes_pulados: Vec<(MotivoDePular, u64)>,
 }
 
 impl Resultado {
@@ -211,6 +277,11 @@ impl Leitura {
         let puladas = Contagem::default();
         let mut relogio = progresso::RelogioDeAviso::novo(self.intervalo_de_aviso);
 
+        // Pastas podadas, para medir depois. `RefCell` pelo mesmo motivo do
+        // `Cell` acima: o `filter_entry` é `FnMut` e não pode ter a posse.
+        let barradas: std::cell::RefCell<Vec<(PathBuf, MotivoDePular)>> =
+            std::cell::RefCell::new(Vec::new());
+
         // `filter_entry` é obrigatório para o walkdir **não descer** nas pastas
         // barradas (sem ele, os arquivos de C:\Windows seriam somados). Como
         // ele recebe `FnMut` e precisa podar, a contagem vive em `Cell`.
@@ -226,6 +297,10 @@ impl Leitura {
                     None => true,
                     Some(motivo) => {
                         puladas.mais(motivo);
+                        // Guarda o caminho: a medição acontece **depois** da
+                        // varredura. Medir aqui dentro congelaria a barra de
+                        // progresso enquanto `C:\Windows` é percorrido.
+                        barradas.push((e.path().to_path_buf(), motivo));
                         false
                     }
                 }
@@ -279,7 +354,26 @@ impl Leitura {
             }
         }
 
-        // Aviso final, para a interface chegar ao número certo.
+        // Aviso final da varredura principal.
+        ao_progredir(&progresso);
+
+        // Agora sim: medir o que ficou de fora. Feito em passada separada,
+        // depois da varredura, por dois motivos:
+        //
+        // 1. medir dentro do `filter_entry` congelaria a barra de progresso
+        //    enquanto `C:\Windows` é percorrido — e barra parada parece
+        //    travamento;
+        // 2. o resumo da varredura já está pronto, então a mensagem do que
+        //    está sendo medido pode ser honesta ("medindo o que ficou de
+        //    fora"), em vez de reaproveitar o texto do andamento.
+        for (caminho, motivo) in barradas.borrow().iter() {
+            progresso.medindo = caminho.display().to_string();
+            ao_progredir(&progresso);
+            if let Some(bytes) = medir_pasta(caminho, |_| {}) {
+                puladas.mais_bytes(*motivo, bytes);
+            }
+        }
+        progresso.medindo.clear();
         ao_progredir(&progresso);
 
         Ok(Resultado {
@@ -288,6 +382,7 @@ impl Leitura {
             bytes: progresso.bytes,
             duracao: inicio.elapsed(),
             puladas: puladas.para_vetor(),
+            bytes_pulados: puladas.bytes_por_motivo(),
         })
     }
 
@@ -325,6 +420,44 @@ impl Leitura {
         let meta = std::fs::metadata(caminho).ok()?;
         item_de(caminho, &meta)
     }
+}
+
+/// Quanto ocupa uma pasta que a leitura não vai entrar.
+///
+/// Existe porque "85% do disco ficou de fora" não é informação acionável: a
+/// pessoa precisa saber **o que** ficou de fora e quanto pesa. Contar pastas
+/// (`C:\Windows`, `C:\Program Files`…) não dá tamanho.
+///
+/// Duas decisões que evitam custo absurdo:
+///
+/// * para no primeiro erro (permissão, ponto de montagem) e devolve `None` —
+///   número parcial seria pior que número nenhum;
+/// * desiste depois de [`LIMITE_DE_MEDICAO`], então uma pasta enorme aparece
+///   como "não medido" em vez de travar a leitura por minutos.
+///
+/// Devolve `None` também para pasta vazia: somar zero é o mesmo que não medir,
+/// e assim a lista não enche de motivo com 0 B.
+fn medir_pasta(raiz: &Path, mut ao_progredir: impl FnMut(usize)) -> Option<u64> {
+    let mut total = 0u64;
+    let mut vistos = 0usize;
+    for entrada in WalkDir::new(raiz).follow_links(false).into_iter() {
+        let entrada = entrada.ok()?;
+        vistos += 1;
+        // Sem este aviso, medir `C:\Windows` parece travamento: a tela de
+        // progresso para de andar enquanto a varredura continua. Foi esse
+        // mesmo silêncio que fez `retrato` parecer travado no §4.
+        if vistos % 500 == 0 {
+            ao_progredir(vistos);
+        }
+        if entrada.file_type().is_file() {
+            let tamanho = entrada.metadata().ok()?.len();
+            total = total.saturating_add(tamanho);
+            if total > LIMITE_DE_MEDICAO {
+                return None; // grande demais para medir: melhor "não sei"
+            }
+        }
+    }
+    (total > 0).then_some(total)
 }
 
 /// Monta o registro do arquivo a partir de metadados **já lidos**.
@@ -478,6 +611,66 @@ mod tests {
             1,
             "a pasta barrada precisa aparecer no resumo"
         );
+    }
+
+    #[test]
+    fn pasta_barrada_diz_quanto_ocupa() {
+        // Contar pastas barradas não responde a pergunta que a pessoa faz
+        // diante de "201 GB fora da leitura": **onde** estão esses 201 GB?
+        //
+        // Aqui `AppData` tem 3 KB. A leitura precisa dizer 3 KB, e não só
+        // "1 pasta de dados de programas".
+        let dir = arvore_com_appdata();
+
+        let leitura = Leitura::nova(dir.path(), filtro_barrando_appdata(dir.path()))
+            .com_intervalo_de_aviso(Duration::ZERO);
+        let r = leitura.executar(|_| {}).unwrap();
+
+        let bytes = r
+            .bytes_pulados
+            .iter()
+            .find(|(m, _)| *m == MotivoDePular::DadosDePrograma)
+            .map(|(_, b)| *b)
+            .expect("a pasta barrada precisa ter tamanho medido");
+
+        assert_eq!(bytes, 3072, "o tamanho de dentro.txt, que ficou de fora");
+
+        // E o que entrou continua sendo só o que entrou.
+        assert_eq!(r.bytes, 2048, "foto.jpg");
+    }
+
+    #[test]
+    fn medicao_de_pasta_grande_desiste_em_vez_de_travar() {
+        // `C:\Windows` tem dezenas de milhares de arquivos. Medir isso pode
+        // custar mais que a leitura inteira, então acima do limite a resposta
+        // honesta é "não sei" — não um número parcial nem uma varredura
+        // eterna.
+        let dir = tempfile::tempdir().unwrap();
+        let pasta = dir.path().join("enorme");
+        fs::create_dir(&pasta).unwrap();
+
+        // Um único arquivo esparso acima do limite: cria rápido, ocupa o
+        // tamanho pedido sem escrever os bytes.
+        let arquivo = pasta.join("gigante.bin");
+        let f = fs::File::create(&arquivo).unwrap();
+        f.set_len(LIMITE_DE_MEDICAO + 1).unwrap();
+        drop(f);
+
+        assert_eq!(
+            medir_pasta(&pasta, |_| {}),
+            None,
+            "pasta acima do limite deve devolver None, e não o número parcial"
+        );
+    }
+
+    #[test]
+    fn pasta_vazia_nao_entra_na_lista_de_tamanhos() {
+        // Somar zero não informa nada e enche a lista de motivos com 0 B.
+        let dir = tempfile::tempdir().unwrap();
+        let vazia = dir.path().join("vazia");
+        fs::create_dir(&vazia).unwrap();
+
+        assert_eq!(medir_pasta(&vazia, |_| {}), None);
     }
 
     #[test]

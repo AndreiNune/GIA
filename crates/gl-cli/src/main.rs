@@ -294,6 +294,18 @@ fn ler(letra: &str) -> Result<()> {
         );
     }
 
+    // O que ficou de fora, com tamanho. Contar pastas não respondia a
+    // pergunta que a pessoa realmente faz: "os 200 GB que faltam estão onde?"
+    let pulados = &resultado.resultado.bytes_pulados;
+    if !pulados.is_empty() {
+        println!("\n  Fora da leitura:");
+        for (motivo, bytes) in pulados {
+            println!("    {:>10}  {}", format_size(*bytes), motivo.descricao());
+        }
+        let medido: u64 = pulados.iter().map(|(_, b)| b).sum();
+        println!("    {:>10}  no total", format_size(medido));
+    }
+
     for (motivo, quantidade) in &resultado.resultado.puladas {
         println!(
             "  {quantidade} pasta(s) não entraram ({})",

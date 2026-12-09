@@ -26,6 +26,16 @@ pub struct Progresso {
     /// sistema aqui daria a impressão de que o Guilume está tentando entrar
     /// onde não deve.
     pub pasta_atual: String,
+
+    /// O que está sendo medido agora, quando a varredura principal já acabou.
+    ///
+    /// A medição das pastas barradas acontece depois: `C:\Windows` sozinho tem
+    /// dezenas de milhares de arquivos. Sem esta linha, a barra de progresso
+    /// fica parada no número final por minutos — e barra parada parece
+    /// travamento, que foi exatamente o que confundiu no `retrato`.
+    ///
+    /// Vazio quando não há nada sendo medido.
+    pub medindo: String,
 }
 
 impl Progresso {
@@ -52,6 +62,9 @@ impl Progresso {
     /// uma lista de números não ajuda a ler o andamento, e ainda quebra a
     /// linha quando é longo.
     pub fn resumo_curto(&self) -> String {
+        if !self.medindo.is_empty() {
+            return format!("medindo o que ficou de fora: {}", self.medindo);
+        }
         let mut partes = vec![
             format!("{} arquivos", milhar(self.arquivos)),
             gl_core::size::format_size(self.bytes),

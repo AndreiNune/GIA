@@ -509,3 +509,65 @@ Depois desta mudança, `34,9 GB` passa a significar **o que existe agora**, não
 continuam valendo: o banco guarda o que o Guilume viu, e `livre`/`total` vêm
 do disco medido na hora. A diferença entre eles é o que está fora do alcance
 da leitura — e agora também deixa de ser inflada por arquivos mortos.
+
+## §8 — 85% do disco "fora da leitura", e sem endereço
+
+Com a medição ao vivo funcionando, o `retrato` passou a dizer:
+
+```
+  2,5 GB livre de 239,1 GB no disco (medido agora)
+  Fora da leitura: 201,7 GB (85%)
+```
+
+Correto e inútil. **85% do disco num número, sem dizer onde.** A frase que
+acompanhava — "Windows, Program Files e dados de programas" — era um chute:
+somando `Windows` (~42 GB), `Program Files` (~26 GB) e `ProgramData` (~10 GB)
+chega-se a ~78 GB, muito longe dos 188 GiB reais. Dezenas de GB sem endereço.
+
+### A conta que não fechava
+
+| | GiB |
+|---|---|
+| usado no disco | 220,4 |
+| catalogado | 32,5 |
+| **fora** | **187,9** |
+| Windows + Program Files + ProgramData | ~78 |
+| **sem explicação** | **~110** |
+
+Um número de 85% que não se decompõe é pior que nenhum: dá a impressão de
+que o programa sabe mais do que sabe.
+
+### A correção
+
+A leitura agora **mede** cada pasta que barra, e guarda por motivo:
+
+```
+  Fora da leitura:
+     41,2 GB  pastas do sistema
+     26,3 GB  pastas de dados de programas
+      1,7 GB  pastas de cache de programas
+     69,2 GB  no total
+```
+
+Três decisões de custo, porque medir não é de graça:
+
+1. **Depois da varredura principal, não durante.** Medir dentro do
+   `filter_entry` congelaria a barra de progresso enquanto `C:\Windows` é
+   percorrido — e barra parada é o §4 outra vez.
+2. **Limite de 40 GB por pasta.** Acima disso a medição custaria mais que a
+   leitura inteira, e a resposta honesta é "não sei". A pasta continua na
+   contagem, só não entra na soma.
+3. **Aviso próprio durante a medição**, com o caminho na tela — não o texto do
+   andamento normal.
+
+### O que isso revela
+
+A soma medida (~69 GB nas amostras acima) fica **abaixo** dos 188 GiB de
+diferença. Ou seja: existem dezenas de GB que não estão nem no índice nem em
+pasta barrada. As explicações prováveis são `pagefile.sys`/`hiberfil.sys`
+(invisíveis, ocupam o espaço, não aparecem em pasta), snapshots do Windows e
+arquivos que a leitura não alcançou por permissão.
+
+Isso não é um bug a consertar agora — é o programa passando a **mostrar o
+tamanho da própria ignorância**, que é diferente de preencher o número com um
+palpite.

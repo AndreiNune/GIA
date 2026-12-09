@@ -259,32 +259,34 @@ fn erro_banco(e: rusqlite::Error) -> gl_core::Error {
     gl_core::Error::Storage(e.to_string())
 }
 
-/// Executa uma transação vazia: prova que o banco aceita **gravação**, não só
-/// leitura.
-///
-/// A leitura de disco falha na primeira gravação, não ao abrir. Sem este
-/// teste, `diagnosticar` dizia "Banco existente, 3,5 MB" e o `ler` morria
-/// depois — com a causa escondida pela mensagem de erro.
-///
-/// Devolve a causa crua (texto do SQLite) em vez de `Error`: quem chama é o
-/// diagnóstico, e aí o texto técnico é exatamente o que se quer ler.
-pub fn testar_gravacao(&self) -> Result<(), String> {
-    // `TEMP` de propósito não serviria: tabela temporária vive em memória ou
-    // num arquivo temporário, e passaria mesmo com o banco em disco cheio ou
-    // somente-leitura. Tem de ser uma escrita no arquivo de verdade.
-    //
-    // E tem de ser **desfeita**: um teste de diagnóstico não pode deixar
-    // resíduo no banco de quem está usando o programa.
-    let tx = self
-        .conn()
-        .unchecked_transaction()
+impl Db {
+    /// Executa uma transação vazia: prova que o banco aceita **gravação**, não
+    /// só leitura.
+    ///
+    /// A leitura de disco falha na primeira gravação, não ao abrir. Sem este
+    /// teste, `diagnosticar` dizia "Banco existente, 3,5 MB" e o `ler` morria
+    /// depois — com a causa escondida pela mensagem de erro.
+    ///
+    /// Devolve a causa crua (texto do SQLite) em vez de `Error`: quem chama é
+    /// o diagnóstico, e aí o texto técnico é exatamente o que se quer ler.
+    pub fn testar_gravacao(&self) -> std::result::Result<(), String> {
+        // `TEMP` de propósito não serviria: tabela temporária vive em memória
+        // ou num arquivo temporário, e passaria mesmo com o banco em disco
+        // cheio ou somente-leitura. Tem de ser escrita no arquivo de verdade.
+        //
+        // E tem de ser **desfeita**: um teste de diagnóstico não pode deixar
+        // resíduo no banco de quem está usando o programa.
+        let tx = self
+            .conn()
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS _guilume_teste_gravacao (a INTEGER);
+             INSERT INTO _guilume_teste_gravacao (a) VALUES (1);",
+        )
         .map_err(|e| e.to_string())?;
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _guilume_teste_gravacao (a INTEGER);
-         INSERT INTO _guilume_teste_gravacao (a) VALUES (1);",
-    )
-    .map_err(|e| e.to_string())?;
-    tx.rollback().map_err(|e| e.to_string())
+        tx.rollback().map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]

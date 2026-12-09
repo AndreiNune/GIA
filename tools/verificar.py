@@ -687,6 +687,60 @@ def verificar_struct_incompleto():
     return problemas
 
 
+def verificar_self_fora_de_impl():
+    """`fn f(&self)` declarada fora de um bloco `impl`.
+
+    Erro real: colei `testar_gravacao(&self)` depois do `}` que fechava o
+    `impl Db`. O `rustc` responde duas vezes:
+
+        error: `self` parameter is only allowed in associated functions
+        error[E0107]: type alias takes 1 generic argument but 2 supplied
+
+    O E0107 engana: parece erro de tipo (`Result<(), String>` contra
+    `Result<T>` do gl-core), e a causa e' so o `self` sem `impl` em volta.
+    Custa uma rodada inteira se a pessoa tentar consertar o tipo.
+
+    A regra: `self_parameter` so pode aparecer em `function_item` que esteja
+    dentro de `impl_item` ou `trait_item`.
+    """
+    problemas = []
+    for caminho in arquivos():
+        src = open(caminho, "rb").read()
+        arvore = PARSER.parse(src).root_node
+
+        def varrer(no, dentro_de_impl):
+            for filho in no.children:
+                if filho.type in ("impl_item", "trait_item"):
+                    varrer(filho, True)
+                    continue
+                if filho.type in ("mod_item",):
+                    varrer(filho, False)
+                    continue
+                if filho.type == "function_item":
+                    params = filho.child_by_field_name("parameters")
+                    nome_no = filho.child_by_field_name("name")
+                    if params is not None and not dentro_de_impl:
+                        for param in params.children:
+                            if param.type == "self_parameter":
+                                linha = src[: param.start_byte].decode(
+                                    "utf-8", "replace"
+                                ).count("\n") + 1
+                                nome = (
+                                    nome_no.text.decode() if nome_no is not None else "?"
+                                )
+                                problemas.append(
+                                    f"{caminho}:{linha}: `{nome}` declarada fora de "
+                                    f"`impl` — `{param.text.decode()}` exige impl"
+                                )
+                                break
+                    varrer(filho, dentro_de_impl)
+                    continue
+                varrer(filho, dentro_de_impl)
+
+        varrer(arvore, False)
+    return problemas
+
+
 def verificar_self_mutavel():
     """Metodo `&mut self` chamado de dentro de funcao `&self`.
 
@@ -921,6 +975,7 @@ def main():
         ("nomes duplicados", verificar_duplicados()),
         ("struct incompleto", verificar_struct_incompleto()),
         ("self mutavel", verificar_self_mutavel()),
+        ("self fora de impl", verificar_self_fora_de_impl()),
         ("texto do ajuda", verificar_ajuda()),
         ("comando citado em doc existe", verificar_comandos_em_doc()),
     ]

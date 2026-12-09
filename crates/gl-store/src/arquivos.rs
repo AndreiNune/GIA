@@ -1179,9 +1179,12 @@ mod tests {
     }
 
     /// Grava com o perfil de teste: `C:\Users\Ana` é a conta do dono.
-    fn gravar(db: &mut Db, v: i64, itens: &[ArquivoNovo]) {
+    ///
+    /// Devolve o `Result` em vez de dar `unwrap` aqui dentro: quem chama já
+    /// escrevia `.unwrap()`, e engolir o erro no meio esconderia qual teste
+    /// falhou. Erro de gravação aparece na linha do teste, não no helper.
+    fn gravar(db: &mut Db, v: i64, itens: &[ArquivoNovo]) -> Result<()> {
         db.gravar_itens_para(v, itens, Some(&perfil_de_teste()))
-            .unwrap();
     }
 
     fn banco_com_disco() -> (Db, i64) {

@@ -1175,7 +1175,7 @@ As duas foram para o lado de fora da biblioteca padrão quando a resposta estava
 **dentro** dela, desde 2021. O sintoma que me devia ter alertado: eu estava
 escrevendo `unsafe` para resolver um problema de aspas.
 
-#### O caminho errado que eu quase tomei
+#### O caminho errado que eu tomei
 
 `SHOpenFolderAndSelectItems` é a API "certa" para isso e eu comecei por ela. No
 meio, percebi que precisava de `ILFindLastID` mais `ILRemoveLastID` mais um
@@ -1187,9 +1187,23 @@ Voltei atrás. A regra que passou a valer: **trocar uma string por três
 ponteiros crus só se paga quando a string é o problema, e não a citação dela.**
 Aqui era a citação.
 
+#### Confirmado no disco de verdade
+
+```powershell
+cargo run -p gl-cli -- abrir C: 3
+C:\Users\dreim\Meu Drive (...)\FACUL2ºANO\Modelos\Meus Modelos\Spawn
+```
+
+A pasta do `spawn-gargoyle`, exatamente a que o `maiores` mostrou na linha 3.
+Com a correção do `raw_arg` o Explorer passou a receber a linha que o programa
+quis mandar.
+
+Uma observação sobre o que este teste **não** prova: ele confirma que a pasta
+certa abre. Não confirma que o arquivo aparece **selecionado** dentro dela —
+isso depende do Explorer e só se vê olhando a janela. Fica registrado como
+"abre na pasta certa", que é o que foi verificado, e não mais que isso.
+
 #### O que ficou sem prova
 
-`ShellExecuteW` e o literal `1` continuam não exercitados por teste — a casca
-só roda no Windows. O que está provado é a montagem da linha, que é onde o erro
-estava. Se a próxima execução abrir a pasta certa com o arquivo selecionado, a
-Etapa 4 pode começar em cima disso.
+A casca (`raw_arg` + `spawn`) só roda no Windows e não tem teste. O que está
+provado é a montagem da linha, que é onde o erro estava.

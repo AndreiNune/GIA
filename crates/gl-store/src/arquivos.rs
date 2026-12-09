@@ -790,8 +790,20 @@ impl Db {
         // `conn()` (imutável): consulta não precisa de `&mut`. `conn_raw`
         // exigiria `&mut self` e obrigaria `ler_disco` a ter o banco mutável
         // só para ler um relógio.
+        // `CAST(... AS INTEGER)` não é enfeite: `strftime('%s','now')`
+        // devolve **TEXTO** (o modificador `%s` produz uma string, como todos
+        // os de `strftime`). Sem o cast, `r.get::<_, i64>(0)` falha com
+        //
+        //   Invalid column type Text at index: 0,
+        //   name: strftime('%s','now')
+        //
+        // — exatamente o que aconteceu na primeira leitura do disco B:.
+        //
+        // E não havia teste: a função foi escrita, usada como primeira linha
+        // de `ler_disco`, e nunca exercitada. A falha esperou a primeira
+        // leitura de verdade para aparecer.
         self.conn()
-            .query_row("SELECT strftime('%s','now')", [], |r| {
+            .query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |r| {
                 r.get::<_, i64>(0)
             })
             .map_err(erro)
@@ -1274,6 +1286,60 @@ mod tests {
         assert!(
             db2.maiores(v2, None, 0, 10, false).unwrap().is_empty(),
             "conta de outra pessoa tem de ficar fora"
+        );
+    }
+
+    #[test]
+    fn agora_do_banco_devolve_inteiro_de_verdade() {
+        // Esta função não tinha teste. Foi escrita, virou a primeira linha de
+        // `ler_disco`, e a falha esperou a primeira leitura real:
+        //
+        //   Invalid column type Text at index: 0, name: strftime('%s','now')
+        //
+        // `strftime('%s', …)` devolve TEXTO. `r.get::<_, i64>(0)` não converte
+        // sozinho e falha. O `CAST(... AS INTEGER)` é o que conserta.
+        //
+        // O teste não confere só "deu certo": confere que o valor é plausível
+        // e que é inteiro, porque a função existe justamente para alimentar
+        // uma comparação `<` de inteiros.
+        let db = Db::em_memoria().unwrap();
+
+        let agora = db.agora_do_banco().expect("agora_do_banco falhou");
+
+        // Depois de 2020 (1.577.836.800) e antes de 2100: um segundo de 1970
+        // seria sinal de conversão errada, não de sucesso.
+        assert!(
+            agora > 1_577_836_800 && agora < 4_102_444_800,
+            "valor implausível para um timestamp: {agora}"
+        );
+
+        // Chamar duas vezes não pode regredir (o relógio é do banco, mas um
+        // cast mal feito poderia devolver lixo a cada chamada).
+        let de_novo = db.agora_do_banco().unwrap();
+        assert!(de_novo >= agora, "{agora} -> {de_novo}: o tempo andou para trás");
+    }
+
+    #[test]
+    fn agora_do_banco_bate_com_o_carimbo_que_a_propria_leitura_grava() {
+        // A razão de existir da função: o número dela é comparado com o
+        // `lido_em` que o SQLite grava. Se as duas expressões discordarem em
+        // tipo ou em escala, a limpeza apaga o que acabou de ser gravado.
+        //
+        // Aqui a comparação é feita em SQL, com o mesmo `strftime` que a
+        // gravação usa — que é exatamente o confronto real.
+        let db = Db::em_memoria().unwrap();
+        let agora = db.agora_do_banco().unwrap();
+
+        let carimbo: i64 = db
+            .conn()
+            .query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+
+        assert!(
+            (carimbo - agora).abs() <= 2,
+            "a função e a expressão de gravação divergem: {agora} vs {carimbo}"
         );
     }
 

@@ -1416,3 +1416,79 @@ A causa da falha original do `ler B:` continua desconhecida. O banco estava
 bem antes (`diagnosticar` funcionou) e está bem agora. Se a leitura falhar de
 novo, a mensagem passa a dizer por quê — mas esta primeira ocorrência fica
 sem explicação, e é melhor registrar isso do que inventar uma.
+
+## §18 — `strftime` devolve texto
+
+A primeira leitura do `B:` parou na primeira linha:
+
+```text
+Não foi possível usar o arquivo de dados do Guilume.
+  Detalhe: Invalid column type Text at index: 0, name: strftime('%s','now')
+```
+
+**A mensagem de erro do §17 funcionou.** Sem ela seria outra rodada de
+adivinhação; com ela, a causa estava na tela.
+
+### O defeito
+
+```rust
+self.conn()
+    .query_row("SELECT strftime('%s','now')", [], |r| r.get::<_, i64>(0))
+```
+
+`strftime('%s', …)` devolve **TEXTO**. Todos os modificadores de `strftime`
+produzem string — `%s` não é exceção. E `r.get::<_, i64>` não converte sozinho:
+falha com `Invalid column type Text`.
+
+Correção:
+
+```sql
+SELECT CAST(strftime('%s','now') AS INTEGER)
+```
+
+### Por que ninguém viu antes
+
+A função `agora_do_banco` **não tinha teste**. Foi escrita, virou a primeira
+linha de `ler_disco` — antes de qualquer gravação — e a falha esperou a
+primeira leitura real para aparecer.
+
+Isso significa que o `ler C:` de semanas atrás rodou com uma versão anterior
+dessa linha. A regressão entrou quando o "agora" passou a vir do banco em vez
+do `SystemTime`, e nada a pegou porque:
+
+* os testes do `gl-store` não chamavam `agora_do_banco`;
+* os testes do `gl-scanner` usam `Db::em_memoria()`… que também passaria pela
+  mesma linha. Mas nenhum teste de scanner chama `ler_disco` de verdade — eles
+  exercitam `Leitura`, que não pede o "agora".
+
+Duas lacunas que se encaixavam: o banco não testava a função, a leitura não era
+testada de ponta a ponta.
+
+### Os dois testes novos
+
+1. **`agora_do_banco_devolve_inteiro_de_verdade`** — confere que o valor é
+   plausível (depois de 2020, antes de 2100) e que não anda para trás entre
+   duas chamadas. Um segundo de 1970 seria conversão errada, não sucesso.
+2. **`agora_do_banco_bate_com_o_carimbo_que_a_propria_leitura_grava`** — a
+   razão de existir da função: o número dela é comparado com o `lido_em` que o
+   SQLite grava. Se as duas expressões discordarem em tipo ou escala, a limpeza
+   apaga o que acabou de ser gravado.
+
+### E uma checagem do `verificar.py` estava errada
+
+Ao mexer no arquivo, o verificador acusou **20 falsos positivos** de
+mutabilidade. A causa:
+
+```python
+re.search(r"let\s+(mut\s+)?(\w+)\s*(?::[^=]+)?=", linha)
+```
+
+O regex não entende **destructuring**. E o padrão deste arquivo é
+`let (mut db, v) = banco_com_disco();` — que ele nunca registrava. Como o
+dicionário de nomes atravessa o arquivo inteiro, um `db` registrado sem `mut`
+num teste contaminava todos os seguintes.
+
+O `rustc` sempre aceitou essas linhas: o código estava certo, a checagem é que
+estava errada. Corrigida para entender `let (mut a, b)` e `let mut x`, e provada
+com duas sabotagens — agora acusa quando o `mut` realmente falta, nos dois
+formatos.

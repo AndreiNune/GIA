@@ -179,9 +179,36 @@ def verificar_mut():
         for numero, linha in enumerate(
             open(caminho, encoding="utf-8").read().split("\n"), 1
         ):
-            achado = re.search(r"let\s+(mut\s+)?(\w+)\s*(?::[^=]+)?=", linha)
-            if achado:
-                declarados[achado.group(2)] = bool(achado.group(1))
+            # Dois formatos, e o segundo custou uma rodada de falsos positivos:
+            #
+            #   let mut db = Db::em_memoria().unwrap();
+            #   let (mut db, v) = banco_com_disco();      <- destructuring
+            #
+            # O regex antigo casava só o primeiro. Como o dicionário de nomes
+            # atravessa o arquivo inteiro, um `db` registrado sem `mut` num
+            # teste contaminava todos os seguintes — 20 acusações de uma vez,
+            # todas falsas. O `rustc` sempre as aceitou.
+            #
+            # Ensinar o destructuring é obrigatório aqui porque o helper
+            # `banco_com_disco()` devolve `(Db, i64)`, e o padrão do arquivo é
+            # `let (mut db, v) = ...`.
+            for achado in re.finditer(
+                r"let\s+(?:\(([^)]*)\)|(mut\s+)?(\w+))", linha
+            ):
+                if achado.group(1) is not None:
+                    # `let (mut a, b, c)` — cada nome do padrão, com o `mut`
+                    # que estiver na frente dele.
+                    for pedaco in achado.group(1).split(","):
+                        pedaco = pedaco.strip()
+                        if not pedaco:
+                            continue
+                        mutavel = pedaco.startswith("mut ")
+                        nome = pedaco[4:] if mutavel else pedaco
+                        nome = nome.split(":")[0].strip()
+                        if nome.isidentifier():
+                            declarados[nome] = mutavel
+                elif achado.group(3):
+                    declarados[achado.group(3)] = bool(achado.group(2))
             for nome, mutavel in declarados.items():
                 if mutavel:
                     continue

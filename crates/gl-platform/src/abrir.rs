@@ -83,35 +83,39 @@ pub fn abrir_no_explorer(caminho: &Path) -> Result<()> {
     abrir_alvo(&alvo)
 }
 
-#[cfg(windows)]
-fn abrir_alvo(alvo: &Alvo) -> Result<()> {
-    use std::process::Command;
-
-    // `explorer.exe` devolve código de saída 1 mesmo quando abre normalmente —
-    // é um programa de interface, não de linha de comando. Por isso o `spawn`
-    // não é seguido de `wait`: esperar pelo código dele daria erro em toda
-    // abertura que deu certo.
-    let mut cmd = Command::new("explorer.exe");
+/// A linha de parâmetros que o Explorer recebe, **crua**.
+///
+/// Pura de propósito. O defeito que ela evita (`/select,` dentro das aspas) não
+/// acontecia por causa do Windows, e sim por causa de como o Rust montava a
+/// linha — então a montagem precisa ser testável em qualquer máquina,
+/// inclusive na que não tem Explorer.
+pub fn parametros_do_explorer(alvo: &Alvo) -> String {
     match alvo {
-        // A barra final diz ao Explorer "abra a pasta", e não "selecione a
-        // pasta dentro da pasta-mãe" — que é o que acontece com o caminho de
-        // uma pasta sem barra final.
+        // A barra final diz "abra esta pasta". Sem ela, o Explorer seleciona a
+        // pasta dentro da pasta-mãe.
         Alvo::AbrirPasta(pasta) => {
             let mut texto = pasta.display().to_string();
             if !texto.ends_with('\\') {
                 texto.push('\\');
             }
-            cmd.arg(texto);
+            texto
         }
-        // `/select,` precisa ser um argumento só, colado no caminho.
+        // Aspas **só no caminho**, nunca em volta do `/select,`.
+        //
+        // Esta é a regra que faltava: `/select,` tem de começar a linha. Uma
+        // aspa antes dele faz o Explorer ignorar a chave e abrir Documentos.
         Alvo::SelecionarArquivo(arquivo) => {
-            cmd.arg(format!("/select,{}", arquivo.display()));
+            format!("/select,\"{}\"", arquivo.display())
         }
     }
+}
 
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| Error::Other(format!("não foi possível abrir o Explorer: {e}")))
+#[cfg(windows)]
+fn abrir_alvo(alvo: &Alvo) -> Result<()> {
+    // `ShellExecuteW`, e não `Command`: o `Command` requota o argumento
+    // inteiro quando ele tem espaço, o que poria `/select,` dentro das aspas.
+    // Ver `win::executar_explorer`.
+    super::win::executar_explorer(&parametros_do_explorer(alvo)).map_err(Error::Other)
 }
 
 #[cfg(not(windows))]
@@ -207,6 +211,81 @@ mod tests {
         assert!(
             !texto.to_lowercase().contains("os error") && !texto.contains("code:"),
             "a mensagem não pode vazar código do sistema: {texto}"
+        );
+    }
+
+    #[test]
+    fn selecionar_poe_aspas_so_no_caminho_e_nunca_no_select() {
+        // O defeito real, em produção: o Explorer abriu **Documentos**.
+        //
+        // `Command::arg("/select,C:\Users\Ana\Meu Drive\x.zip")` requota o
+        // token inteiro porque ele tem espaço, e o Explorer recebia
+        //   "/select,C:\Users\Ana\Meu Drive\x.zip"
+        // — aspa na posição 0, `/select` não reconhecido, pasta padrão.
+        let caminho = PathBuf::from(r"C:\Users\Ana\Meu Drive (a@gmail.com)\Spawn\x.zip");
+        let linha = parametros_do_explorer(&Alvo::SelecionarArquivo(caminho.clone()));
+
+        assert!(
+            linha.starts_with("/select,\""),
+            "a linha tem de começar com /select,\" — veio: {linha}"
+        );
+        assert!(linha.ends_with('"'), "o caminho tem de fechar entre aspas");
+        assert!(
+            !linha.starts_with('"'),
+            "aspa antes do /select é exatamente o defeito que abriu Documentos"
+        );
+        assert_eq!(linha, format!("/select,\"{}\"", caminho.display()));
+    }
+
+    #[test]
+    fn selecionar_sem_espaco_no_caminho_usa_o_mesmo_formato() {
+        // Um formato só, sempre. Se o caminho sem espaço usasse o ramo sem
+        // aspas, um caminho com espaço cairia no outro ramo sem ninguém notar.
+        assert_eq!(
+            parametros_do_explorer(&Alvo::SelecionarArquivo(PathBuf::from(
+                r"C:\Windows\notepad.exe"
+            ))),
+            r#"/select,"C:\Windows\notepad.exe""#
+        );
+    }
+
+    #[test]
+    fn abrir_pasta_pede_barra_final_para_nao_selecionar_a_pasta() {
+        assert_eq!(
+            parametros_do_explorer(&Alvo::AbrirPasta(PathBuf::from(r"C:\Users\Ana\Videos"))),
+            r"C:\Users\Ana\Videos\"
+        );
+        // Já com barra: não duplica.
+        assert_eq!(
+            parametros_do_explorer(&Alvo::AbrirPasta(PathBuf::from(r"C:\Users\Ana\Videos\"))),
+            r"C:\Users\Ana\Videos\"
+        );
+        // Raiz de disco: duplicar daria `C:\\`, que o Explorer não entende.
+        assert_eq!(
+            parametros_do_explorer(&Alvo::AbrirPasta(PathBuf::from(r"C:\"))),
+            r"C:\"
+        );
+    }
+
+    #[test]
+    fn abrir_nao_volta_a_usar_command_para_o_explorer() {
+        // A regra que a correção protege: `Command` requota o argumento com
+        // espaço, e é isso que embrulhava o `/select,`. Se alguém voltar a
+        // usar `Command` aqui, o defeito volta inteiro.
+        let fonte = include_str!("win.rs");
+        let corpo = fonte
+            .split("pub fn executar_explorer")
+            .nth(1)
+            .and_then(|t| t.split("fn to_wide").next())
+            .expect("corpo de executar_explorer");
+
+        assert!(
+            corpo.contains("ShellExecuteW"),
+            "executar_explorer devia falar com o shell, não com Command"
+        );
+        assert!(
+            !corpo.contains("Command::new"),
+            "executar_explorer voltou a usar Command, que requota o argumento"
         );
     }
 

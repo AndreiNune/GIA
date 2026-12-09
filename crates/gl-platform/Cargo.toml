@@ -14,6 +14,7 @@ authors.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",          # tipos base (HANDLE, BOOL)
     "Win32_Storage_FileSystem",  # GetLogicalDrives, GetDiskFreeSpaceExW, …
+    "Win32_UI_Shell",            # ShellExecuteW (abrir no Explorer)
 ] }
 
 [dependencies]

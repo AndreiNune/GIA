@@ -1103,3 +1103,73 @@ Se o Explorer abrir com o arquivo selecionado, o caminho está provado. Se não
 abrir nada, o suspeito é o argumento `/select,` colado no caminho — e é o
 único lugar da Etapa 3 em que o comportamento do Windows não é conhecido pelo
 código, só pela documentação.
+
+### §15.2 — O Explorer abriu Documentos
+
+O primeiro teste real do `abrir`, no disco de verdade:
+
+```powershell
+cargo run -p gl-cli -- abrir C: 3
+412,7 MB  spawn-gargoyle-...zip
+  C:\Users\drein\Meu Drive (andreimain1224@gmail.com)\FACUL2ºANO\...
+
+e abriu a pasta Documentos no Explorador de Arquivos.
+```
+
+O caminho estava certo — o programa o imprimiu inteiro e correto. O que falhou
+foi o que ele **entregou ao Explorer**.
+
+#### A causa: o Rust, não o Windows
+
+```rust
+Command::new("explorer.exe")
+    .arg(format!("/select,{}", arquivo.display()))
+```
+
+`std::process::Command` aplica as regras de `CommandLineToArgvW`: quando um
+argumento tem espaço, ele põe **o token inteiro** entre aspas.
+
+```text
+queríamos:  /select,"C:\Users\drein\Meu Drive (...)\x.zip"
+ele passou:  "/select,C:\Users\drein\Meu Drive (...)\x.zip"
+```
+
+O Explorer **não** usa `CommandLineToArgvW`: ele lê a linha crua e procura
+`/select,` no início. Com a aspa na posição 0, não reconhece a chave — e o que
+ele faz com argumento que não entende é abrir a pasta padrão. Documentos.
+
+Duas convenções de aspas diferentes, no mesmo fio. O erro não estava em nenhuma
+das duas: estava em assumir que eram a mesma.
+
+#### A correção
+
+`ShellExecuteW`, que recebe `lpParameters` como **texto cru**, sem requotar:
+
+```rust
+ShellExecuteW(null, "open", "explorer.exe", params, null, SW_SHOWNORMAL)
+```
+
+A montagem de `params` é uma função pura (`parametros_do_explorer`) com quatro
+testes, porque é a parte que errou. O `SW_SHOWNORMAL` está escrito como `1` com
+comentário: usar a constante exigiria uma feature a mais e dependeria de um nome
+que mudou entre versões do `windows-sys` — e este código não compila fora do
+Windows para conferir.
+
+#### O caminho errado que eu quase tomei
+
+`SHOpenFolderAndSelectItems` é a API "certa" para isso e eu comecei por ela. No
+meio, percebi que precisava de `ILFindLastID` mais `ILRemoveLastID` mais um
+ponteiro que vive dentro de outro — três oportunidades de bug de memória, em
+código `unsafe` que não compila fora do Windows, para resolver um problema de
+**aspas**.
+
+Voltei atrás. A regra que passou a valer: **trocar uma string por três
+ponteiros crus só se paga quando a string é o problema, e não a citação dela.**
+Aqui era a citação.
+
+#### O que ficou sem prova
+
+`ShellExecuteW` e o literal `1` continuam não exercitados por teste — a casca
+só roda no Windows. O que está provado é a montagem da linha, que é onde o erro
+estava. Se a próxima execução abrir a pasta certa com o arquivo selecionado, a
+Etapa 4 pode começar em cima disso.

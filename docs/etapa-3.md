@@ -1373,3 +1373,46 @@ torna a próxima ocorrência diagnosticável, não explica a primeira.
 O que se sabe: `diagnosticar` na sequência funcionou, e `volumes` também. Então
 o estado do banco agora aceita uso — a condição que quebrou era passageira ou
 dependia de algo que a leitura faz e os outros comandos não fazem.
+
+### §17.1 — Verificação no Windows
+
+```
+gl-cli       13
+gl-core      31   (+2)  erro_de_banco_mostra_a_causa_e_nao_so_uma_frase
+gl-gui        0         erro_de_banco_vazio_nao_imprime_detalhe_vazio
+gl-platform   36
+gl-scanner    34   (+1)  link_e_contado_como_outro_volume_e_nao_como_pasta_do_sistema
+gl-store     54   (+2)  testar_gravacao_escreve_e_desfaz
+gl-theme     13         testar_gravacao_em_banco_somente_leitura_falha
+             ---
+unidades    181
+doc-tests     6
+             ---
+TOTAL       187 passed; 0 failed
+```
+
+E o `diagnosticar` no disco real:
+
+```text
+  Banco         C:\Users\drein\AppData\Local\Guilume\guilume.db (existente)
+  Versão        2 · 3,5 MB em disco
+  Inventário    8.004 arquivos indexados
+  Gravação      ok
+  Proteção      pastas do sistema protegidas
+```
+
+`Gravação ok` é a linha nova. Ela responde sozinha a pergunta que gastou
+uma rodada inteira: o banco abre **e** aceita escrita.
+
+**O teste do link rodou de verdade.** Não caiu no aviso de "não pôde criar
+link": o Windows do usuário permitiu `symlink_dir`, e o teste passou por todas
+as quatro asserções — contado em `OutroVolume`, não contado em nenhum outro
+motivo, conteúdo do alvo fora dos bytes, tamanho medido. A correção do §16
+está provada no sistema onde ela vai rodar.
+
+### O que ficou sem resposta, de novo
+
+A causa da falha original do `ler B:` continua desconhecida. O banco estava
+bem antes (`diagnosticar` funcionou) e está bem agora. Se a leitura falhar de
+novo, a mensagem passa a dizer por quê — mas esta primeira ocorrência fica
+sem explicação, e é melhor registrar isso do que inventar uma.

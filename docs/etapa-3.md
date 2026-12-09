@@ -1056,3 +1056,45 @@ conflita com todas as variantes. Corrigido, e provado com três sabotagens:
 | `cfg(not)` removido, sobra sem `cfg` | **passava** | acusa |
 
 Sabotagem que passa verde não é sabotagem: é teste que não testa.
+
+### §15.1 — Verificação no Windows
+
+```
+gl-cli       13   (+2)   abrir_numera_a_partir_de_um
+gl-core      29          abrir_nao_troca_a_lista_que_maiores_mostra
+gl-gui        0
+gl-platform   32   (+5)   os 5 de `alvo_para_abrir`
+gl-scanner   33
+gl-store     52
+gl-theme     13
+             ---
+unidades    172
+doc-tests     6
+             ---
+TOTAL       178 passed; 0 failed
+```
+
++7 testes, e nenhum vermelho na primeira compilação — diferente das duas
+últimas vezes, em que o `rustc` pegou `E0596` e `E0599`. A diferença não foi
+sorte: foi a simulação em Python do `checked_sub`/`saturating_sub` e a
+conferência dos tipos (`FileRecord.caminho` é `PathBuf`, `normalizar_letra`
+devolve `Result<String>`) antes de mandar.
+
+Fica a conta, para não virar lenda: das três rodadas de hoje, as duas que
+falharam eu mandei sem simular; a que passou eu simulei.
+
+**Ainda não exercitado:** o `abrir` nunca abriu um Explorer de verdade. Os
+testes cobrem a decisão (`alvo_para_abrir`), não a casca (`abrir_alvo`).
+A casca é `Command::new("explorer.exe")` com `.spawn()` — sem `wait()`,
+porque o Explorer devolve código 1 mesmo quando abre normalmente. É o tipo de
+código que só se confirma com um dedo no teclado:
+
+```text
+guilume maiores C: 10
+guilume abrir C: 3
+```
+
+Se o Explorer abrir com o arquivo selecionado, o caminho está provado. Se não
+abrir nada, o suspeito é o argumento `/select,` colado no caminho — e é o
+único lugar da Etapa 3 em que o comportamento do Windows não é conhecido pelo
+código, só pela documentação.

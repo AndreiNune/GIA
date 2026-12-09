@@ -854,3 +854,76 @@ sem entregar garantia.
 
 E o `.pyc` é o mesmo tema por outro ângulo: o `git add -A` não distingue o que
 eu quis commitar do que apareceu na árvore. "Tudo" inclui lixo.
+
+## §13 — Quatro testes verdes em Linux, vermelhos no Windows
+
+O `cargo test` finalmente chegou ao `gl-store` e devolveu quatro vermelhos, todos
+de `maiores`:
+
+```
+index out of bounds: the len is 0 but the index is 0
+pagefile.sys não deve aparecer   left: 0  right: 1
+```
+
+As listas voltavam **vazias**. Em nenhum dos quatro o defeito estava onde o
+erro apontava.
+
+### A causa
+
+`gravar_itens` classificava a proteção assim:
+
+```rust
+let protegido = !verificar(Path::new(&item.caminho), None).e_livre();
+```
+
+`None` no perfil não significa "sem perfil". Significa **"descubra o perfil
+sozinho"** — `verificar` cai em `pasta_do_usuario()`, que devolve a conta de
+**quem está rodando o programa**.
+
+Na máquina do usuário isso é `C:\Users\drein`. Os testes gravam
+`C:\Users\Ana\A\grande.mkv`. A regra de "outra conta do computador" dispara:
+`Ana` não é `drein`, logo o arquivo é de outra pessoa, logo é protegido. Todos
+eles. `maiores(..., incluir_protegidos: false)` filtra `protegido = 0` e não
+acha nada.
+
+### Por que passava antes
+
+Duas razões que se somam:
+
+1. **os testes nunca rodavam** — o `cargo test` parava no `gl-cli`, que
+   falhava primeiro (§10, §11);
+2. **em Linux eles passavam por acidente** — `pasta_do_usuario()` devolve
+   `None` quando `USERPROFILE` não existe, e sem perfil a regra de conta não
+   se aplica. `C:\Users\Ana` ficava livre.
+
+Teste verde na máquina de quem escreveu e vermelho na de quem usa é o pior
+tipo de teste: ele compra confiança sem entregar garantia, e a fatura chega do
+outro lado.
+
+### A correção
+
+`gravar_itens_para(volume_id, itens, perfil)` recebe o perfil; `gravar_itens`
+delega com `None` e mantém a assinatura antiga.
+
+O scanner passou a mandar o perfil **que ele já tinha** no `Filtro` — e isso
+não é só arrumar teste. Antes, o `Filtro` decidia o que percorrer usando o
+perfil certo, mas a gravação reclassificava com `pasta_do_usuario()`. Ler um
+disco externo (`E:\Users\Ana\…`) marcaria tudo como conta alheia, mesmo que o
+`Filtro` tivesse entrado nos arquivos. **Duas fontes para a mesma decisão**
+— o defeito do §3 outra vez, agora sobre "de quem é este arquivo".
+
+Os testes usam um perfil declarado (`C:\Users\Ana`) em vez de herdar o da
+máquina, e um teste novo fixa os dois lados:
+
+* dono é `Ana` → o arquivo aparece;
+* dono é `OutraPessoa` → o arquivo fica fora.
+
+### O que isso ensina
+
+Os quatro erros apontavam para `maiores`. A causa estava três camadas abaixo,
+na classificação feita na gravação — e só era visível numa plataforma em que
+`pasta_do_usuario()` devolve algo.
+
+Foi a primeira vez que os testes antigos do `gl-store` rodaram no Windows. O
+`cargo test` que eu vinha pedindo desde o começo não era formalidade: era a
+única coisa capaz de ver isto.

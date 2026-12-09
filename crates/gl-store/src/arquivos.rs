@@ -60,6 +60,30 @@ impl Db {
     /// de duplicar. Quem sumiu do disco **não** é apagado — fica com
     /// `lido_em` antigo, e a Etapa 3 decide o que fazer com isso.
     pub fn gravar_itens(&mut self, volume_id: i64, itens: &[ArquivoNovo]) -> Result<()> {
+        self.gravar_itens_para(volume_id, itens, None)
+    }
+
+    /// Igual a [`Db::gravar_itens`], com o perfil do usuário explícito.
+    ///
+    /// Existe por um defeito real de teste: `verificar(caminho, None)` cai em
+    /// `pasta_do_usuario()`, que numa máquina de verdade devolve
+    /// `C:\Users\<a conta de quem roda>`. Nos testes, que gravam
+    /// `C:\Users\Ana\...`, a regra de "outra conta do computador" marcava
+    /// **todos** os arquivos como protegidos e as consultas de `maiores`
+    /// voltavam vazias.
+    ///
+    /// O teste passava em Linux (sem `USERPROFILE`, `pasta_do_usuario()` é
+    /// `None` e a regra não se aplica) e falhava no Windows — o pior tipo de
+    /// teste: verde na máquina de quem escreveu, vermelho na de quem usa.
+    ///
+    /// Receber o perfil permite ao teste dizer de quem é `C:\Users\Ana` em
+    /// vez de herdar o nome da conta real.
+    pub fn gravar_itens_para(
+        &mut self,
+        volume_id: i64,
+        itens: &[ArquivoNovo],
+        perfil: Option<&Path>,
+    ) -> Result<()> {
         if itens.is_empty() {
             return Ok(());
         }
@@ -99,7 +123,7 @@ impl Db {
             for item in itens {
                 // `caminho` aqui é texto (não PathBuf): é o que o banco guarda.
                 let protegido =
-                    !gl_platform::protected::verificar(Path::new(&item.caminho), None).e_livre();
+                    !gl_platform::protected::verificar(Path::new(&item.caminho), perfil).e_livre();
 
                 let pasta_id = pasta_de(&item.caminho).and_then(|p| pastas.get(&p).copied());
 
@@ -941,7 +965,8 @@ mod tests {
         // `bytes_soltos_na_raiz` — que olhava `pasta_id IS NULL` — dizia que os
         // mesmos arquivos estavam soltos na raiz. Somados: cada byte duas vezes.
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("grande.zip", 700_000, r"Meu Drive\FACUL"),
@@ -987,7 +1012,7 @@ mod tests {
             modificado_em: 1_700_000_000,
             aberto_em: None,
         };
-        db.gravar_itens(v, &[solto, item("nota.pdf", 1_000, "Documents")])
+        gravar(&mut db, v, &[solto, item("nota.pdf", 1_000, "Documents")])
             .unwrap();
 
         let (soltos, quantos) = db.bytes_soltos_na_raiz(v).unwrap();
@@ -1141,6 +1166,24 @@ mod tests {
         }
     }
 
+    /// O perfil que os testes fingem ser: `C:\Users\Ana`.
+    ///
+    /// Sem isto, `verificar(caminho, None)` cai em `pasta_do_usuario()`, que
+    /// numa máquina real é `C:\Users\<conta de quem roda>`. Os testes gravam
+    /// `C:\Users\Ana\...` e a regra de "outra conta" marcava tudo como
+    /// protegido — a lista de `maiores` voltava vazia e o teste falhava por
+    /// `index out of bounds`, num lugar que não tinha nada a ver com o
+    /// defeito.
+    fn perfil_de_teste() -> std::path::PathBuf {
+        std::path::PathBuf::from(r"C:\Users\Ana")
+    }
+
+    /// Grava com o perfil de teste: `C:\Users\Ana` é a conta do dono.
+    fn gravar(db: &mut Db, v: i64, itens: &[ArquivoNovo]) {
+        db.gravar_itens_para(v, itens, Some(&perfil_de_teste()))
+            .unwrap();
+    }
+
     fn banco_com_disco() -> (Db, i64) {
         let mut db = Db::em_memoria().unwrap();
         db.salvar_volumes(&[gl_core::Volume {
@@ -1189,9 +1232,53 @@ mod tests {
     }
 
     #[test]
+    fn perfil_explicito_decide_de_quem_e_a_conta() {
+        // O defeito que derrubou quatro testes de uma vez:
+        //
+        // `gravar_itens` chamava `verificar(caminho, None)`, e sem perfil
+        // explícito a regra de "outra conta do computador" usa
+        // `pasta_do_usuario()` — a conta de **quem roda**. Numa máquina
+        // Windows de verdade isso é `C:\Users\<pessoa>`, então todo
+        // `C:\Users\Ana\...` dos testes virava protegido e as consultas de
+        // `maiores` voltavam vazias (`index out of bounds: the len is 0`).
+        //
+        // Passava em Linux porque lá `USERPROFILE` não existe, a regra não se
+        // aplica, e o teste fica verde por acidente. O pior tipo de teste:
+        // verde na máquina de quem escreveu, vermelho na de quem usa.
+        let (mut db, v) = banco_com_disco();
+
+        // `C:\Users\Ana` como dono: os arquivos dela são livres.
+        db.gravar_itens_para(
+            v,
+            &[item("meu.pdf", 1_000, "Doc")],
+            Some(Path::new(r"C:\Users\Ana")),
+        )
+        .unwrap();
+        assert_eq!(
+            db.maiores(v, None, 0, 10, false).unwrap().len(),
+            1,
+            "arquivo da conta do dono não pode ser barrado"
+        );
+
+        // A mesma gravação dizendo que o dono é outro: agora é conta alheia.
+        let (mut db2, v2) = banco_com_disco();
+        db2.gravar_itens_para(
+            v2,
+            &[item("meu.pdf", 1_000, "Doc")],
+            Some(Path::new(r"C:\Users\OutraPessoa")),
+        )
+        .unwrap();
+        assert!(
+            db2.maiores(v2, None, 0, 10, false).unwrap().is_empty(),
+            "conta de outra pessoa tem de ficar fora"
+        );
+    }
+
+    #[test]
     fn maiores_vem_em_ordem_decrescente() {
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("pequeno.txt", 10, "A"),
@@ -1210,7 +1297,8 @@ mod tests {
     #[test]
     fn maiores_respeitam_tamanho_minimo_e_limite() {
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("a.txt", 10, "A"),
@@ -1230,7 +1318,8 @@ mod tests {
     #[test]
     fn maiores_por_pasta_usam_prefixo() {
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("foto.jpg", 900, r"Fotos\2024"),
@@ -1377,7 +1466,8 @@ mod tests {
     #[test]
     fn pastas_que_mais_ocupam_agrupam_pela_pasta_do_arquivo() {
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("a.bin", 1_000, r"Videos"),
@@ -1407,7 +1497,8 @@ mod tests {
             aberto_em: None,
         };
 
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[item("meu-video.mp4", 700_000_000, "Videos"), paginacao],
         )
@@ -1465,9 +1556,9 @@ mod tests {
         // A leitura é refeita várias vezes; o tamanho da pasta não pode
         // inflar a cada leitura.
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
-        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
-        db.gravar_itens(v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+        gravar(&mut db, v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+        gravar(&mut db, v, &[item("a.bin", 1_000, "Videos")]).unwrap();
+        gravar(&mut db, v, &[item("a.bin", 1_000, "Videos")]).unwrap();
 
         let pastas = db.pastas_que_mais_ocupam(v, 10, true).unwrap();
         let videos = pastas.iter().find(|p| p.caminho.ends_with("Videos")).unwrap();
@@ -1478,7 +1569,8 @@ mod tests {
     #[test]
     fn arquivo_na_raiz_do_disco_nao_cria_pasta() {
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[ArquivoNovo {
                 caminho: r"C:\solto.txt".into(),
@@ -1504,7 +1596,8 @@ mod tests {
         // `arquivos`: se um caminho de gravação novo esquecer o `pasta_id`, a
         // soma da pasta fica menor que a dos arquivos e este teste acusa.
         let (mut db, v) = banco_com_disco();
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("a.bin", 1_000, r"Videos\2024"),
@@ -1515,7 +1608,8 @@ mod tests {
         .unwrap();
         // Uma releitura, que é o caso normal: o Guilume lê o disco toda vez
         // que abre.
-        db.gravar_itens(
+        gravar(
+            &mut db,
             v,
             &[
                 item("a.bin", 1_000, r"Videos\2024"),

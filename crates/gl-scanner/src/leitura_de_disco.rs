@@ -64,6 +64,14 @@ where
     // elimina a possibilidade.
     let comecou_em = db.agora_do_banco()?;
 
+    // O perfil sai do filtro **antes** de o filtro ser consumido pelo
+    // `Leitura`: é ele que decide se `C:\Users\X` é a conta do dono ou
+    // "outra conta" (e portanto protegida). Sem passar isso adiante,
+    // `gravar_itens` recai em `pasta_do_usuario()`, que é a conta de quem
+    // roda — e um disco externo do usuário pode acabar classificado como
+    // alheio.
+    let perfil = filtro.perfil.clone();
+
     // Garante que o disco está no banco antes de gravar arquivos dele.
     let discos = gl_platform::listar();
     db.salvar_volumes(&discos)?;
@@ -86,7 +94,7 @@ where
             }
             lote.push(item);
             if lote.len() >= TAMANHO_DO_LOTE {
-                match db.gravar_itens(volume_id, &lote) {
+                match db.gravar_itens_para(volume_id, &lote, perfil.as_deref()) {
                     Ok(()) => {
                         gravados += lote.len() as u64;
                         lote.clear();
@@ -102,7 +110,7 @@ where
     }
 
     if !lote.is_empty() {
-        db.gravar_itens(volume_id, &lote)?;
+        db.gravar_itens_para(volume_id, &lote, perfil.as_deref())?;
         gravados += lote.len() as u64;
     }
 
